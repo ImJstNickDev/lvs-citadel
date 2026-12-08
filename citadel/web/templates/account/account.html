@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}{{ t('account.title') }}{% endblock %}
+{% block content %}
+<h1>{{ t('account.title') }}</h1>
+{% include "_messages.html" %}
+<div class="grid two">
+  <section class="card" id="password">
+    <h2>{{ t('account.password') }}</h2>
+    <form method="post" action="/account/password" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="text" name="username" value="{{ user.username }}" autocomplete="username" hidden>
+      <label>{{ t('account.current') }}<input name="current" type="password" required autocomplete="current-password"></label>
+      <label>{{ t('user.password') }}<input name="password" type="password" required minlength="12" autocomplete="new-password"><small>{{ t('user.password_help') }}</small></label>
+      <label>{{ t('user.password2') }}<input name="password2" type="password" required minlength="12" autocomplete="new-password"></label>
+      <button type="submit" class="primary">{{ t('common.save') }}</button>
+    </form>
+  </section>
+
+  <section class="card" id="totp">
+    <h2>{{ t('account.totp') }}</h2>
+    {% if user.totp_enabled %}
+      <p><span class="badge ok">{{ t('common.on') }}</span> {{ t('account.totp_enabled_help') }}</p>
+      <form method="post" action="/account/totp/disable" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>{{ t('account.current') }}<input name="current" type="password" required autocomplete="current-password"></label>
+        <button type="submit" class="danger">{{ t('account.totp_disable') }}</button>
+      </form>
+    {% elif totp_qr %}
+      <p class="muted">{{ t('account.totp_scan') }}</p>
+      <div class="qr">{{ totp_qr | safe }}</div>
+      <p class="mono small wrap">{{ user.totp_secret }}</p>
+      <form method="post" action="/account/totp/confirm" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>{{ t('account.totp_code') }}<input name="code" required inputmode="numeric" autocomplete="one-time-code" class="mono"></label>
+        <button type="submit" class="primary">{{ t('account.totp_confirm') }}</button>
+      </form>
+      <form method="post" action="/account/totp/disable" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="link">{{ t('common.cancel') }}</button>
+      </form>
+    {% else %}
+      <p class="muted">{{ t('account.totp_off_help') }}</p>
+      <form method="post" action="/account/totp/start">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="secondary">{{ t('account.totp_enable') }}</button>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="card" id="passkeys">
+    <h2>{{ t('account.passkeys') }}</h2>
+    <p class="muted">{{ t('account.passkeys_help') }}</p>
+    {% if passkeys %}
+    <table class="table">
+      <thead><tr><th>{{ t('common.name') }}</th><th>{{ t('common.created') }}</th><th>{{ t('account.last_used') }}</th><th></th></tr></thead>
+      <tbody>
+      {% for p in passkeys %}
+      <tr><td>{{ p.name }}</td><td class="nowrap">{{ p.created_at | ts }}</td><td class="nowrap">{{ p.last_used | ts }}</td>
+        <td><form method="post" action="/account/passkeys/{{ p.id }}/delete" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link danger-text" type="submit">{{ t('common.remove') }}</button></form></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <div class="row" data-passkey-only>
+      <input id="passkey-name" maxlength="64" placeholder="{{ t('account.passkey_name') }}">
+      <button type="button" class="secondary" data-passkey="register" data-csrf="{{ csrf }}" data-name-input="passkey-name"
+              data-status="passkey-status" data-error="{{ t('passkey.failed') }}">{{ t('account.passkey_add') }}</button>
+    </div>
+    <p class="muted small" data-passkey-unsupported hidden>{{ t('passkey.unsupported') }}</p>
+    <p id="passkey-status" class="msg err" hidden></p>
+  </section>
+
+  <section class="card" id="language">
+    <h2>{{ t('account.language') }}</h2>
+    <form method="post" action="/account/language" class="row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <select name="locale">
+        {% for code, label in langs.items() %}
+        <option value="{{ code }}" {% if code == lang %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="secondary">{{ t('common.save') }}</button>
+    </form>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/passkeys.js?v={{ version }}"></script>{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ t('setup.title') }}{% endblock %}
+{% block body_class %}narrow{% endblock %}
+{% block content %}
+<section class="card">
+  <p class="step">{{ t('setup.step', n=1, total=2) }}</p>
+  <h1>{{ t('setup.title') }}</h1>
+  <p class="muted">{{ t('setup.code_help') }}</p>
+  <pre class="cmd">docker compose logs web</pre>
+  {% include "_messages.html" %}
+  <form method="post" action="/setup/code" class="stack">
+    <label>{{ t('setup.code') }}
+      <input name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false"
+             placeholder="XXXX-XXXX-XXXX-XXXX" class="mono" autofocus>
+    </label>
+    <button type="submit" class="primary">{{ t('common.continue') }}</button>
+  </form>
+</section>
+{% endblock %}

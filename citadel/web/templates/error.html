@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ code }}{% endblock %}
+{% block body_class %}narrow{% endblock %}
+{% block content %}
+<section class="card">
+  <p class="step">{{ code }}</p>
+  <h1>{{ t('error.' ~ code) }}</h1>
+  <p><a href="/">{{ t('error.home') }}</a></p>
+</section>
+{% endblock %}

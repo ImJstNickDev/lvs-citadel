@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ t('login.totp_title') }}{% endblock %}
+{% block body_class %}narrow{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>{{ t('login.totp_title') }}</h1>
+  <p class="muted">{{ t('login.totp_help') }}</p>
+  {% include "_messages.html" %}
+  <form method="post" action="/login/totp" class="stack">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>{{ t('account.totp_code') }}
+      <input name="code" required inputmode="numeric" pattern="[0-9 ]{6,7}" autocomplete="one-time-code" class="mono" autofocus>
+    </label>
+    <button type="submit" class="primary">{{ t('common.continue') }}</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ t('admin.users') }}{% endblock %}
+{% block content %}
+<h1>{{ t('nav.admin') }}</h1>
+{% include "admin/_nav.html" %}
+{% include "_messages.html" %}
+{% if created %}
+<section class="card callout">
+  <h2>{{ t('admin.temp_password_title', name=created.username) }}</h2>
+  <p class="muted">{{ t('admin.temp_password_help') }}</p>
+  <p class="mono big-secret">{{ created.password }}</p>
+</section>
+{% endif %}
+<section class="card">
+  <table class="table">
+    <thead><tr><th>{{ t('user.username') }}</th><th>{{ t('admin.role') }}</th><th>{{ t('admin.second_factor') }}</th><th>{{ t('common.status') }}</th><th>{{ t('common.created') }}</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+    <tr>
+      <td>{{ u.username }}</td>
+      <td><span class="badge">{{ t('role.' ~ u.role) }}</span></td>
+      <td>{% if u.totp_enabled %}TOTP {% endif %}{% if u.passkey_count %}{{ t('admin.passkeys_n', n=u.passkey_count) }}{% endif %}{% if not u.totp_enabled and not u.passkey_count %}—{% endif %}</td>
+      <td>{% if u.disabled %}<span class="badge danger">{{ t('admin.disabled') }}</span>{% else %}<span class="badge ok">{{ t('admin.active') }}</span>{% endif %}</td>
+      <td class="nowrap">{{ u.created_at | ts }}</td>
+      <td class="actions">
+        {% if u.role != 'owner' %}
+        {% for action in (['enable'] if u.disabled else ['disable']) + ['reset-password', 'reset-2fa', 'delete'] %}
+        <form method="post" action="/admin/users/{{ u.id }}/{{ action }}" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="link {{ 'danger-text' if action in ['delete', 'disable'] }}">{{ t('admin.action.' ~ action) }}</button>
+        </form>
+        {% endfor %}
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>{{ t('admin.add_admin') }}</h2>
+  <p class="muted">{{ t('admin.add_admin_help') }}</p>
+  <form method="post" action="/admin/users" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="username" required maxlength="64" placeholder="{{ t('user.username') }}" autocomplete="off">
+    <button type="submit" class="primary">{{ t('admin.create') }}</button>
+  </form>
+</section>
+{% endblock %}

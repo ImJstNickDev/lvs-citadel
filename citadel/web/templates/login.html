@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ t('login.title') }}{% endblock %}
+{% block body_class %}narrow{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>{{ t('login.title') }}</h1>
+  {% include "_messages.html" %}
+  <form method="post" action="/login" class="stack">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>{{ t('user.username') }}
+      <input name="username" required autocomplete="username webauthn" value="{{ username or '' }}" autofocus>
+    </label>
+    <label>{{ t('user.password') }}
+      <input name="password" type="password" required autocomplete="current-password">
+    </label>
+    <button type="submit" class="primary">{{ t('login.submit') }}</button>
+  </form>
+  <div class="or" data-passkey-only><span>{{ t('common.or') }}</span></div>
+  <button type="button" class="secondary wide" data-passkey="login" data-next="{{ next }}"
+          data-status="passkey-status" data-error="{{ t('passkey.failed') }}">{{ t('login.passkey') }}</button>
+  <p id="passkey-status" class="msg err" hidden></p>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/passkeys.js?v={{ version }}"></script>{% endblock %}

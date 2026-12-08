@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.dashboard') }}{% endblock %}
+{% block content %}
+<h1>{{ instance_name }}</h1>
+<div class="grid">
+  {% for key in ['devices', 'licenses', 'images', 'apps'] %}
+  <section class="card tile soon-tile">
+    <h2>{{ t('nav.' ~ key) }}</h2>
+    <p class="big">—</p>
+    <p class="muted">{{ t('dashboard.coming') }}</p>
+  </section>
+  {% endfor %}
+</div>
+<div class="grid two">
+  <section class="card">
+    <h2>{{ t('dashboard.instance') }}</h2>
+    <dl class="kv">
+      <dt>{{ t('setup.public_url') }}</dt><dd class="mono">{{ public_url }}</dd>
+      <dt>{{ t('instance.key') }}</dt><dd class="mono small">{{ key_fingerprint or '—' }}</dd>
+      <dt>{{ t('dashboard.users') }}</dt><dd>{{ users_count }}</dd>
+      <dt>{{ t('dashboard.version') }}</dt><dd>{{ version }}</dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>{{ t('dashboard.recent') }}</h2>
+    {% set rows = recent %}{% set compact = true %}{% include "_audit_rows.html" %}
+    <p><a href="/audit">{{ t('dashboard.all_audit') }}</a></p>
+  </section>
+</div>
+{% endblock %}

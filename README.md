@@ -6,7 +6,8 @@
 Issue licenses, build a ready-to-flash OS image for every device, and manage the whole fleet remotely.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Status: design](https://img.shields.io/badge/status-design%20phase-orange.svg)](docs/design.md)
+[![CI](https://github.com/ImJstNickDev/lvs-citadel/actions/workflows/ci.yml/badge.svg)](https://github.com/ImJstNickDev/lvs-citadel/actions/workflows/ci.yml)
+[![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](#status)
 [![Container: ghcr.io](https://img.shields.io/badge/container-ghcr.io-2496ED.svg?logo=docker&logoColor=white)](https://github.com/ImJstNickDev/lvs-citadel/pkgs/container/lvs-citadel)
 
 [Design](docs/design.md) · [Deploy](#deploy) · [Device agent: LVS Sentinel](https://github.com/ImJstNickDev/lvs-sentinel)
@@ -14,9 +15,9 @@ Issue licenses, build a ready-to-flash OS image for every device, and manage the
 </div>
 
 > [!WARNING]
-> **Early design phase.** There is no runnable release yet. The architecture is
-> described in [docs/design.md](docs/design.md); the first tagged image will be announced in
-> [Releases](https://github.com/ImJstNickDev/lvs-citadel/releases).
+> **Alpha.** Release 0.1 is the platform skeleton: first-run setup, users and roles, sign-in
+> with passwords, TOTP and passkeys, audit log. Device management arrives in the next
+> milestones — see [Status](#status) and [docs/design.md](docs/design.md).
 
 ## What it does
 
@@ -59,6 +60,16 @@ flowchart LR
 | `worker` | Builds per-license images (`debugfs`, `e2fsck`, sparse deltas). Internal network only. |
 | `installer/` | `lvs-installer`, the Go flashing tool. |
 
+## Status
+
+| Milestone | Content | State |
+|---|---|---|
+| M0 | Prototypes on the device (device owner, setup wizard step, delta images) | done |
+| M1 | Skeleton: Docker image, first-run wizard, Owner/Admin, TOTP, passkeys, audit log | **0.1** |
+| M2 | Licenses, instance-signed state, Sentinel activation and check-in | next |
+| M3 | Per-license image builds, `.lvsimg`, `lvs-installer` | planned |
+| M4–M8 | Revocation and unlock, kiosk and maintenance, apps, diagnostics, shell | planned |
+
 ## Deploy
 
 Citadel ships as a container image on GitHub Container Registry — no source build needed.
@@ -75,6 +86,9 @@ services:
     volumes:
       - ./data:/data
     networks: [internal, proxy]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
 
   worker:
     image: ghcr.io/imjstnickdev/lvs-citadel:0.1
@@ -84,6 +98,11 @@ services:
     volumes:
       - ./data:/data
     networks: [internal]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      disable: true
 
 networks:
   internal: {}
@@ -92,12 +111,22 @@ networks:
     external: true
 ```
 
-Data lives in **bind mounts** under `./data/` (database, instance keys, OS base images,
-app catalog, builds). Back up that folder and you have backed up the instance.
+In the reverse proxy, point your domain at `http://web:8000` (WebSockets not needed).
 
-On first start, Citadel prints a **one-time setup code** to its log
-(`docker compose logs web`). Open the site, enter the code, and create the Owner account.
-The setup wizard stays available until the first user exists.
+Data lives in **bind mounts** under `./data/` (database, instance keys, OS base images,
+app catalog, builds). The container starts as root only to fix the ownership of `./data`,
+then drops to an unprivileged user (`PUID`/`PGID`, default `10001`). Back up that folder
+and you have backed up the instance — `data/keys/` above all: tablets trust only that key.
+
+### First run
+
+1. `docker compose up -d`, then `docker compose logs web`: Citadel prints a **one-time
+   setup code** (a new one at every start until the Owner exists).
+2. Open the public URL, enter the code, name the instance, confirm its public URL and
+   create the **Owner** account. The instance signing key is generated at this point.
+3. Optional, from *Your account*: an authenticator app (TOTP) and passkeys.
+
+Passkeys are bound to the public URL's host name: changing the URL later invalidates them.
 
 ## Roles
 
@@ -107,6 +136,18 @@ The setup wizard stays available until the first user exists.
 | **Admin** | Everything except instance administration |
 
 Passwords are hashed with Argon2id. TOTP and passkeys are available to every user.
+
+## Development
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -e '.[test]'
+.venv/bin/pytest -q
+CITADEL_DATA=./data .venv/bin/citadel web     # http://localhost:8000
+docker build -t lvs-citadel:dev .
+```
+
+Release: push a `vX.Y.Z` tag; GitHub Actions runs the tests and publishes
+`ghcr.io/imjstnickdev/lvs-citadel:X.Y.Z` and `:X.Y` for amd64 and arm64.
 
 ## Supported hardware
 

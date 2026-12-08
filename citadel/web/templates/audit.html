@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.audit') }}{% endblock %}
+{% block content %}
+<h1>{{ t('nav.audit') }}</h1>
+<section class="card">
+  {% set compact = false %}{% include "_audit_rows.html" %}
+  {% if older %}<p><a href="/audit?before={{ older }}">{{ t('audit.older') }}</a></p>{% endif %}
+</section>
+{% endblock %}

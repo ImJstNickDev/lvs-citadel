@@ -10,6 +10,9 @@ services:
     volumes:
       - ./data:/data
     networks: [internal, proxy]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
 
   worker:
     image: ghcr.io/imjstnickdev/lvs-citadel:0.1
@@ -19,6 +22,11 @@ services:
     volumes:
       - ./data:/data
     networks: [internal]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      disable: true
 
 networks:
   internal: {}

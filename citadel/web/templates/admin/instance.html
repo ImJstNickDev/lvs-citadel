@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ t('admin.instance') }}{% endblock %}
+{% block content %}
+<h1>{{ t('nav.admin') }}</h1>
+{% include "admin/_nav.html" %}
+{% include "_messages.html" %}
+<div class="grid two">
+  <section class="card">
+    <h2>{{ t('setup.instance') }}</h2>
+    <form method="post" action="/admin/instance" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>{{ t('setup.instance_name') }}<input name="instance_name" required maxlength="80" value="{{ instance_name }}"></label>
+      <label>{{ t('setup.public_url') }}<input name="public_url" type="url" required value="{{ public_url }}" class="mono">
+        <small>{{ t('instance.url_help') }}</small></label>
+      <button type="submit" class="primary">{{ t('common.save') }}</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>{{ t('instance.key') }}</h2>
+    <p class="muted">{{ t('instance.key_help') }}</p>
+    <p class="mono small wrap">{{ key_fingerprint or '—' }}</p>
+  </section>
+</div>
+{% endblock %}

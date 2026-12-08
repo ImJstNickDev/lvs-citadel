@@ -1,0 +1,4 @@
+<nav class="sub-nav">
+  <a href="/admin/users" {% if request.url.path == '/admin/users' %}aria-current="page"{% endif %}>{{ t('admin.users') }}</a>
+  <a href="/admin/instance" {% if request.url.path == '/admin/instance' %}aria-current="page"{% endif %}>{{ t('admin.instance') }}</a>
+</nav>

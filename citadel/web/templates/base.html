@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>{% block title %}{{ instance_name }}{% endblock %} · LVS Citadel</title>
+<link rel="stylesheet" href="/static/citadel.css?v={{ version }}">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+<header class="top">
+  <a class="brand" href="/"><span class="mark">LVS</span><span class="word">Citadel</span></a>
+  {% if user %}
+  <nav class="main-nav">
+    <a href="/" {% if request.url.path == '/' %}aria-current="page"{% endif %}>{{ t('nav.dashboard') }}</a>
+    {% for key in ['devices', 'licenses', 'images', 'apps'] %}
+    <span class="soon" title="{{ t('nav.soon') }}">{{ t('nav.' ~ key) }}</span>
+    {% endfor %}
+    <a href="/audit" {% if request.url.path.startswith('/audit') %}aria-current="page"{% endif %}>{{ t('nav.audit') }}</a>
+    {% if user.role == 'owner' %}
+    <a href="/admin/users" {% if request.url.path.startswith('/admin') %}aria-current="page"{% endif %}>{{ t('nav.admin') }}</a>
+    {% endif %}
+  </nav>
+  <div class="me">
+    <a href="/account" {% if request.url.path.startswith('/account') %}aria-current="page"{% endif %}>{{ user.username }}</a>
+    <span class="badge">{{ t('role.' ~ user.role) }}</span>
+    <form method="post" action="/logout" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="link" type="submit">{{ t('nav.logout') }}</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="me lang-switch">
+    {% for code, label in langs.items() %}
+    <a href="/lang/{{ code }}" {% if code == lang %}aria-current="true"{% endif %}>{{ code | upper }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer>LVS Citadel {{ version }} · AGPL-3.0</footer>
+{% block scripts %}{% endblock %}
+</body>
+</html>

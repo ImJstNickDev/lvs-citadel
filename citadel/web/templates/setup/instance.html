@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ t('setup.title') }}{% endblock %}
+{% block body_class %}narrow{% endblock %}
+{% block content %}
+<section class="card">
+  <p class="step">{{ t('setup.step', n=2, total=2) }}</p>
+  <h1>{{ t('setup.instance_title') }}</h1>
+  {% include "_messages.html" %}
+  <form method="post" action="/setup/finish" class="stack">
+    <fieldset>
+      <legend>{{ t('setup.instance') }}</legend>
+      <label>{{ t('setup.instance_name') }}
+        <input name="instance_name" required maxlength="80" value="{{ values.instance_name or 'LVS Citadel' }}">
+      </label>
+      <label>{{ t('setup.public_url') }}
+        <input name="public_url" type="url" required value="{{ values.public_url or '' }}" class="mono">
+        <small>{{ t('setup.public_url_help') }}</small>
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>{{ t('setup.owner') }}</legend>
+      <label>{{ t('user.username') }}
+        <input name="username" required maxlength="64" autocomplete="username" value="{{ values.username or '' }}">
+      </label>
+      <label>{{ t('user.password') }}
+        <input name="password" type="password" required minlength="12" autocomplete="new-password">
+        <small>{{ t('user.password_help') }}</small>
+      </label>
+      <label>{{ t('user.password2') }}
+        <input name="password2" type="password" required minlength="12" autocomplete="new-password">
+      </label>
+      <label>{{ t('account.language') }}
+        <select name="locale">
+          {% for code, label in langs.items() %}
+          <option value="{{ code }}" {% if code == lang %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </fieldset>
+    <p class="muted">{{ t('setup.key_note') }}</p>
+    <button type="submit" class="primary">{{ t('setup.finish') }}</button>
+  </form>
+</section>
+{% endblock %}
