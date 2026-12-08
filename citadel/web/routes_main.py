@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
-from citadel import db
+from citadel import db, licenses
 from citadel.i18n import LANGS
 from citadel.instance_keys import fingerprint
 from citadel.web import deps
@@ -17,7 +17,14 @@ AUDIT_PAGE = 100
 async def dashboard(request: Request):
     deps.user(request)
     c = deps.conn(request)
+    every = licenses.interval(c)
+    rows = c.execute("SELECT * FROM licenses").fetchall()
+    activated = [r for r in rows if r["activated_at"]]
     return deps.render(request, "dashboard.html",
+                       devices_total=len(activated),
+                       devices_online=sum(1 for r in activated if licenses.is_online(r, every)),
+                       licenses_total=len(rows),
+                       licenses_pending=sum(1 for r in rows if not r["activated_at"]),
                        users_count=c.execute("SELECT COUNT(*) FROM users").fetchone()[0],
                        public_url=db.get_setting(c, "public_url"),
                        key_fingerprint=fingerprint(request.app.state.cfg.keys_dir),

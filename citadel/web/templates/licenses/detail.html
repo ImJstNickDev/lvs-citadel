@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}{{ t('license.title', id=id) }}{% endblock %}
+{% block content %}
+<h1>{{ t('license.title', id=id) }}{% if lic.label %} <span class="muted">· {{ lic.label }}</span>{% endif %}</h1>
+{% include "_messages.html" %}
+<div class="grid two">
+  <section class="card">
+    <h2>{{ t('device.title') }}</h2>
+    {% if lic.activated_at %}
+    <dl class="kv">
+      <dt>{{ t('common.status') }}</dt><dd>{% include "devices/_online.html" %}</dd>
+      <dt>{{ t('device.last_seen') }}</dt><dd>{{ lic.last_seen | ts }}{% if lic.last_ip %} <span class="muted small mono">{{ lic.last_ip }}</span>{% endif %}</dd>
+      <dt>{{ t('device.battery') }}</dt><dd>{% if st.battery is defined %}{{ st.battery }}%{% if st.charging %} · {{ t('device.charging') }}{% endif %}{% else %}—{% endif %}</dd>
+      <dt>{{ t('device.storage') }}</dt><dd>{% if st.storage_total %}{{ st.storage_free | gb }} / {{ st.storage_total | gb }} {{ t('device.free') }}{% else %}—{% endif %}</dd>
+      <dt>{{ t('device.network') }}</dt><dd>{{ st.network or '—' }}</dd>
+      <dt>{{ t('device.uptime') }}</dt><dd>{{ st.uptime | duration }}</dd>
+      <dt>{{ t('device.owner') }}</dt><dd>{% if st.device_owner %}<span class="badge ok">{{ t('common.yes') }}</span>{% elif st.device_owner is defined %}<span class="badge danger">{{ t('common.no') }}</span>{% else %}—{% endif %}</dd>
+      <dt>Sentinel</dt><dd class="mono">{{ st.sentinel or info.sentinel or '—' }}</dd>
+      <dt>Android</dt><dd class="mono small wrap">{{ st.android or info.android or '—' }}{% if st.build or info.build %}<br>{{ st.build or info.build }}{% endif %}</dd>
+      <dt>{{ t('device.model') }}</dt><dd>{% if info.manufacturer and info.manufacturer != 'unknown' %}{{ info.manufacturer }} {% endif %}{{ info.model or '—' }}{% if info.serial %} <span class="mono small muted">{{ info.serial }}</span>{% endif %}</dd>
+      <dt>{{ t('device.activated') }}</dt><dd>{{ lic.activated_at | ts }}{% if lic.activations > 1 %} <span class="muted small">({{ t('device.activations', n=lic.activations) }})</span>{% endif %}</dd>
+    </dl>
+    {% else %}
+    <p class="muted">{{ t('device.not_activated') }}</p>
+    {% endif %}
+  </section>
+
+  <section class="card {{ 'callout' if qr and not lic.activated_at }}">
+    <h2>{{ t('license.activation') }}</h2>
+    {% if qr %}
+    <p class="muted">{{ t('license.qr_help') }}</p>
+    <div class="qr-row">
+      <div class="qr">{{ qr | safe }}</div>
+      <div class="stack">
+        <div><span class="muted small">{{ t('license.code_typed') }}</span><br><span class="mono">{{ id }}</span> · <span class="mono">{{ code }}</span></div>
+        <div class="row">
+          <a class="button secondary" href="/licenses/{{ lic.number }}/print" target="_blank" rel="noopener">{{ t('license.print') }}</a>
+        </div>
+        <p class="muted small">{{ t('license.code_single_use') }}</p>
+      </div>
+    </div>
+    <form method="post" action="/licenses/{{ lic.number }}/activation" class="row" data-confirm="{{ t('license.confirm_new_code') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="link">{{ t('license.new_code') }}</button>
+    </form>
+    {% if lic.activated_at %}
+    <form method="post" action="/licenses/{{ lic.number }}/activation/cancel" class="row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="link">{{ t('license.cancel_code') }}</button>
+    </form>
+    {% endif %}
+    {% else %}
+    <p class="muted">{{ t('license.reactivate_help') }}</p>
+    <form method="post" action="/licenses/{{ lic.number }}/activation" data-confirm="{{ t('license.confirm_new_code') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="secondary">{{ t('license.new_code') }}</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+
+<div class="grid two">
+  <section class="card">
+    <h2>{{ t('license.details') }}</h2>
+    <form method="post" action="/licenses/{{ lic.number }}/edit" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>{{ t('license.label') }}<input name="label" maxlength="80" value="{{ lic.label }}"></label>
+      <label>{{ t('license.notes') }}<input name="notes" maxlength="2000" value="{{ lic.notes }}"></label>
+      <div><button type="submit" class="secondary">{{ t('common.save') }}</button></div>
+    </form>
+    <dl class="kv spaced">
+      <dt>{{ t('common.status') }}</dt><dd>{% set row = lic %}{% include "licenses/_state.html" %}</dd>
+      <dt>{{ t('common.created') }}</dt><dd>{{ lic.created_at | ts }}{% if lic.created_by %} · {{ lic.created_by }}{% endif %}</dd>
+      <dt>{{ t('license.document') }}</dt><dd><a href="/licenses/{{ lic.number }}/lvs.json">lvs-{{ id }}.json</a> <span class="muted small">{{ t('license.document_help') }}</span></dd>
+    </dl>
+    {% if not lic.activated_at %}
+    <form method="post" action="/licenses/{{ lic.number }}/delete" data-confirm="{{ t('license.confirm_delete', id=id) }}" class="spaced">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="link danger-text">{{ t('license.delete') }}</button>
+    </form>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>{{ t('license.history') }}</h2>
+    {% set rows = history %}{% set compact = true %}{% include "_audit_rows.html" %}
+  </section>
+</div>
+{% endblock %}

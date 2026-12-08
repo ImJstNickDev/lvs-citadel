@@ -10,13 +10,14 @@ Issue licenses, build a ready-to-flash OS image for every device, and manage the
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](#status)
 [![Container: ghcr.io](https://img.shields.io/badge/container-ghcr.io-2496ED.svg?logo=docker&logoColor=white)](https://github.com/ImJstNickDev/lvs-citadel/pkgs/container/lvs-citadel)
 
-[Design](docs/design.md) · [Deploy](#deploy) · [Device agent: LVS Sentinel](https://github.com/ImJstNickDev/lvs-sentinel)
+[Design](docs/design.md) · [Protocol](docs/protocol.md) · [Deploy](#deploy) · [Device agent: LVS Sentinel](https://github.com/ImJstNickDev/lvs-sentinel)
 
 </div>
 
 > [!WARNING]
-> **Alpha.** Release 0.1 is the platform skeleton: first-run setup, users and roles, sign-in
-> with passwords, TOTP and passkeys, audit log. Device management arrives in the next
+> **Alpha.** Release 0.2 issues licenses and activates tablets: printable license QR codes,
+> signed activation and check-ins from [LVS Sentinel](https://github.com/ImJstNickDev/lvs-sentinel),
+> live device status. Image builds, revocation and remote commands arrive in the next
 > milestones — see [Status](#status) and [docs/design.md](docs/design.md).
 
 ## What it does
@@ -65,9 +66,9 @@ flowchart LR
 | Milestone | Content | State |
 |---|---|---|
 | M0 | Prototypes on the device (device owner, setup wizard step, delta images) | done |
-| M1 | Skeleton: Docker image, first-run wizard, Owner/Admin, TOTP, passkeys, audit log | **0.1** |
-| M2 | Licenses, instance-signed state, Sentinel activation and check-in | next |
-| M3 | Per-license image builds, `.lvsimg`, `lvs-installer` | planned |
+| M1 | Skeleton: Docker image, first-run wizard, Owner/Admin, TOTP, passkeys, audit log | 0.1 |
+| M2 | Licenses and QR codes, signed protocol ([docs/protocol.md](docs/protocol.md)), Sentinel activation and check-in, device status | **0.2** |
+| M3 | Per-license image builds, `.lvsimg`, `lvs-installer`; end-to-end on a fresh tablet | next |
 | M4–M8 | Revocation and unlock, kiosk and maintenance, apps, diagnostics, shell | planned |
 
 ## Deploy
@@ -79,7 +80,7 @@ It expects an existing reverse proxy (e.g. Nginx Proxy Manager) for TLS. Copy
 ```yaml
 services:
   web:
-    image: ghcr.io/imjstnickdev/lvs-citadel:0.1   # pin a release tag
+    image: ghcr.io/imjstnickdev/lvs-citadel:0.2   # pin a release tag
     command: ["web"]
     restart: unless-stopped
     env_file: .env
@@ -91,7 +92,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   worker:
-    image: ghcr.io/imjstnickdev/lvs-citadel:0.1
+    image: ghcr.io/imjstnickdev/lvs-citadel:0.2
     command: ["worker"]
     restart: unless-stopped
     env_file: .env
@@ -127,6 +128,18 @@ and you have backed up the instance — `data/keys/` above all: tablets trust on
 3. Optional, from *Your account*: an authenticator app (TOTP) and passkeys.
 
 Passkeys are bound to the public URL's host name: changing the URL later invalidates them.
+
+### Licenses
+
+*Licenses → New license* creates license `0001`, `0002`, …: the number is the device ID.
+Its page shows the single-use activation QR code (and a printable sheet). Scan it on the
+tablet in the "LVS license" step of Android's setup; the tablet then checks in every
+5 minutes and appears under *Devices* with battery, storage, network and versions. To
+activate a license again (after a reset or on a replacement tablet), issue a new code.
+
+Upgrading from 0.1: the instance key changes from Ed25519 to ECDSA P-256 (Android 14
+cannot verify Ed25519). The new key is created at the first start of 0.2; no devices
+existed before, so nothing needs to be redone.
 
 ## Roles
 

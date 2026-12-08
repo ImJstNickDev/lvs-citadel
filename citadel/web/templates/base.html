@@ -14,7 +14,9 @@
   {% if user %}
   <nav class="main-nav">
     <a href="/" {% if request.url.path == '/' %}aria-current="page"{% endif %}>{{ t('nav.dashboard') }}</a>
-    {% for key in ['devices', 'licenses', 'images', 'apps'] %}
+    <a href="/devices" {% if request.url.path.startswith('/devices') %}aria-current="page"{% endif %}>{{ t('nav.devices') }}</a>
+    <a href="/licenses" {% if request.url.path.startswith('/licenses') %}aria-current="page"{% endif %}>{{ t('nav.licenses') }}</a>
+    {% for key in ['images', 'apps'] %}
     <span class="soon" title="{{ t('nav.soon') }}">{{ t('nav.' ~ key) }}</span>
     {% endfor %}
     <a href="/audit" {% if request.url.path.startswith('/audit') %}aria-current="page"{% endif %}>{{ t('nav.audit') }}</a>
@@ -42,6 +44,7 @@
 {% block content %}{% endblock %}
 </main>
 <footer>LVS Citadel {{ version }} · AGPL-3.0</footer>
+<script src="/static/confirm.js?v={{ version }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

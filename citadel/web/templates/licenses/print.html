@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ t('license.title', id=id) }} · {{ instance_name }}</title>
+<link rel="stylesheet" href="/static/print.css?v={{ version }}">
+</head>
+<body>
+<article class="sheet">
+  <header><span class="mark">LVS</span> {{ instance_name }}</header>
+  <h1>{{ t('license.title', id=id) }}</h1>
+  {% if lic.label %}<p class="label">{{ lic.label }}</p>{% endif %}
+  <div class="qr">{{ qr | safe }}</div>
+  <p class="code"><span>{{ id }}</span> {{ code }}</p>
+  <ol>
+    <li>{{ t('print.step1') }}</li>
+    <li>{{ t('print.step2') }}</li>
+    <li>{{ t('print.step3') }}</li>
+  </ol>
+  <p class="warn">{{ t('print.warning') }}</p>
+</article>
+<p class="noprint"><button type="button" data-print>{{ t('license.print') }}</button></p>
+<script src="/static/confirm.js?v={{ version }}"></script>
+</body>
+</html>

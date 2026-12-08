@@ -10,13 +10,25 @@ from fastapi.templating import Jinja2Templates
 
 from citadel import __version__
 from citadel.db import get_setting, now
-from citadel.i18n import LANGS, pick_locale, translator
+from citadel.i18n import LANGS, pick_locale, translator, known
 from citadel.security import new_token, token_hash
 
 SESSION_COOKIE = "citadel_session"
 SESSION_TTL = 12 * 3600          # sliding: renewed on use
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.filters["ts"] = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M") if t else "—"
+templates.env.filters["gb"] = lambda b: f"{b / 1e9:.1f} GB" if isinstance(b, (int, float)) else "—"
+
+
+def _duration(seconds) -> str:
+    if not isinstance(seconds, int) or seconds < 0:
+        return "—"
+    d, rem = divmod(seconds, 86400)
+    h, rem = divmod(rem, 3600)
+    return f"{d}d {h}h" if d else f"{h}h {rem // 60}m"
+
+
+templates.env.filters["duration"] = _duration
 
 
 class LoginRequired(Exception):
@@ -144,4 +156,7 @@ def render(request: Request, template: str, status: int = 200, **ctx):
         "instance_name": get_setting(c, "instance_name") or "LVS Citadel",
     }
     base.update(ctx)
+    for key in ("notice", "error"):              # only catalog keys: no arbitrary text via ?notice=
+        if base.get(key) and not known(base[key]):
+            base[key] = None
     return templates.TemplateResponse(request, template, base, status_code=status)

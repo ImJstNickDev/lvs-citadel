@@ -3,7 +3,17 @@
 {% block content %}
 <h1>{{ instance_name }}</h1>
 <div class="grid">
-  {% for key in ['devices', 'licenses', 'images', 'apps'] %}
+  <a class="card tile" href="/devices">
+    <h2>{{ t('nav.devices') }}</h2>
+    <p class="big">{{ devices_online }}<span class="muted"> / {{ devices_total }}</span></p>
+    <p class="muted">{{ t('dashboard.devices_online') }}</p>
+  </a>
+  <a class="card tile" href="/licenses">
+    <h2>{{ t('nav.licenses') }}</h2>
+    <p class="big">{{ licenses_total }}</p>
+    <p class="muted">{{ t('dashboard.licenses_pending', n=licenses_pending) }}</p>
+  </a>
+  {% for key in ['images', 'apps'] %}
   <section class="card tile soon-tile">
     <h2>{{ t('nav.' ~ key) }}</h2>
     <p class="big">—</p>

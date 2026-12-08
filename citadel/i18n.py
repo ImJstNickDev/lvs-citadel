@@ -22,6 +22,10 @@ def translator(lang: str):
     return t
 
 
+def known(key: str) -> bool:
+    return key in _catalog(DEFAULT)
+
+
 def pick_locale(preferred: str | None, accept_language: str | None) -> str:
     if preferred in LANGS:
         return preferred

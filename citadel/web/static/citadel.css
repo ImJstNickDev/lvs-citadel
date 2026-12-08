@@ -100,3 +100,13 @@ button.wide { width: 100%; }
   main { padding: 1.2rem; }
   .grid.two { grid-template-columns: 1fr; }
 }
+
+/* licenses */
+a.button { display: inline-block; text-decoration: none; border-radius: 7px; padding: .6rem 1.1rem; border: 1px solid #3a3a3a; }
+a.button.secondary { background: var(--surface-2); color: var(--text); }
+a.button.secondary:hover { border-color: #666; }
+.qr-row { display: flex; gap: 1.4rem; align-items: flex-start; flex-wrap: wrap; margin-bottom: 1rem; }
+.qr-row .qr svg { display: block; }
+a.card.tile { text-decoration: none; display: block; }
+a.card.tile:hover { border-color: #3a3a3a; }
+.spaced { margin-top: 1.2rem; }

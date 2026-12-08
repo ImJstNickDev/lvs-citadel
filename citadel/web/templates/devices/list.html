@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.devices') }}{% endblock %}
+{% block content %}
+<h1>{{ t('nav.devices') }}</h1>
+<p class="muted">{{ t('device.summary', online=online_count, total=items | length) }}</p>
+<section class="card">
+  {% if items %}
+  <table class="table">
+    <thead><tr><th>{{ t('license.number') }}</th><th>{{ t('license.label') }}</th><th>{{ t('common.status') }}</th><th>{{ t('device.battery') }}</th><th>Sentinel</th><th>{{ t('device.last_seen') }}</th></tr></thead>
+    <tbody>
+    {% for i in items %}{% set row = i.row %}{% set online = i.online %}
+    <tr class="{{ 'danger' if row.state == 'revoked' }}">
+      <td class="mono"><a href="/licenses/{{ row.number }}">{{ i.id }}</a></td>
+      <td>{{ row.label or '—' }}</td>
+      <td>{% include "devices/_online.html" %}{% if row.state == 'revoked' %} {% include "licenses/_state.html" %}{% endif %}</td>
+      <td>{% if i.status.battery is defined %}{{ i.status.battery }}%{% if i.status.charging %} ⚡{% endif %}{% else %}—{% endif %}</td>
+      <td class="mono small">{{ i.status.sentinel or '—' }}</td>
+      <td class="nowrap">{{ row.last_seen | ts }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">{{ t('device.none') }}</p>
+  {% endif %}
+</section>
+{% endblock %}

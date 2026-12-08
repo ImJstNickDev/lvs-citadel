@@ -10,12 +10,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from citadel import config as config_mod, db
+from citadel.instance_keys import ensure_key
 from citadel.security import new_setup_code, token_hash
 from citadel.web import deps
 
 log = logging.getLogger("citadel")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-OPEN_PATHS = ("/setup", "/static/", "/healthz", "/lang/")
+OPEN_PATHS = ("/setup", "/static/", "/healthz", "/lang/", "/api/")
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
@@ -41,6 +42,16 @@ def announce_setup_code(cfg: config_mod.Config) -> None:
                 bar, code, bar)
 
 
+def ensure_instance_key(cfg: config_mod.Config) -> None:
+    """Instances set up before the key type changed (0.1.0, Ed25519) get their P-256 key now."""
+    conn = db.connect(cfg.db_path)
+    try:
+        if db.has_users(conn):
+            ensure_key(cfg.keys_dir)
+    finally:
+        conn.close()
+
+
 def origin_ok(request: Request) -> bool:
     expected = (request.url.scheme, request.url.netloc)
     for header in ("origin", "referer"):
@@ -58,6 +69,7 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         announce_setup_code(cfg)
+        ensure_instance_key(cfg)
         yield
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -66,7 +78,8 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def per_request(request: Request, call_next):
-        if request.method not in SAFE_METHODS and not origin_ok(request):
+        # The device API carries no cookies and authenticates every request with a signature.
+        if request.method not in SAFE_METHODS and not request.url.path.startswith("/api/") and not origin_ok(request):
             return PlainTextResponse("Cross-origin request refused", status_code=403)
         request.state.db = db.connect(cfg.db_path)
         try:
@@ -96,7 +109,8 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             return deps.render(request, "error.html", status=exc.status_code, code=exc.status_code)
         return PlainTextResponse(str(exc.detail), status_code=exc.status_code)
 
-    from citadel.web import routes_account, routes_admin, routes_auth, routes_main, routes_setup
-    for module in (routes_setup, routes_auth, routes_account, routes_admin, routes_main):
+    from citadel.web import (routes_account, routes_admin, routes_api, routes_auth, routes_licenses,
+                             routes_main, routes_setup)
+    for module in (routes_setup, routes_auth, routes_account, routes_admin, routes_licenses, routes_api, routes_main):
         app.include_router(module.router)
     return app

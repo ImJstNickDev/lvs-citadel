@@ -1,0 +1,3 @@
+{%- if row.state == 'revoked' -%}<span class="badge danger">{{ t('license.state_revoked') }}</span>
+{%- elif not row.activated_at -%}<span class="badge">{{ t('license.state_pending') }}</span>
+{%- else -%}<span class="badge ok">{{ t('license.state_active') }}</span>{%- endif -%}

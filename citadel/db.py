@@ -57,6 +57,29 @@ MIGRATIONS = [
     CREATE TABLE auth_failures (key TEXT PRIMARY KEY, count INTEGER NOT NULL, window_start INTEGER NOT NULL);
     CREATE TABLE setup (id INTEGER PRIMARY KEY CHECK (id = 1), code_hash TEXT NOT NULL, created_at INTEGER NOT NULL);
     """,
+    # 2: licenses (one license = one device) and device state
+    """
+    CREATE TABLE licenses (
+        number INTEGER PRIMARY KEY CHECK (number BETWEEN 1 AND 9999),
+        label TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'revoked')),
+        state_seq INTEGER NOT NULL DEFAULT 1,
+        activation_secret TEXT,
+        activation_created INTEGER,
+        device_key BLOB,
+        unlock_secret BLOB,
+        activated_at INTEGER,
+        activations INTEGER NOT NULL DEFAULT 0,
+        last_req_seq INTEGER NOT NULL DEFAULT 0,
+        last_seen INTEGER,
+        last_ip TEXT,
+        device_info TEXT,
+        status TEXT,
+        created_at INTEGER NOT NULL,
+        created_by TEXT
+    );
+    """,
 ]
 
 

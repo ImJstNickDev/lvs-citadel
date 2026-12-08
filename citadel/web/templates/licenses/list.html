@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.licenses') }}{% endblock %}
+{% block content %}
+<h1>{{ t('nav.licenses') }}</h1>
+{% include "_messages.html" %}
+<section class="card">
+  {% if items %}
+  <table class="table">
+    <thead><tr><th>{{ t('license.number') }}</th><th>{{ t('license.label') }}</th><th>{{ t('common.status') }}</th><th>{{ t('device.last_seen') }}</th><th>{{ t('common.created') }}</th></tr></thead>
+    <tbody>
+    {% for i in items %}{% set row = i.row %}
+    <tr>
+      <td class="mono"><a href="/licenses/{{ row.number }}">{{ i.id }}</a></td>
+      <td>{{ row.label or '—' }}</td>
+      <td>{% include "licenses/_state.html" %}{% if row.activated_at and row.activation_secret %} <span class="badge">{{ t('license.code_pending') }}</span>{% endif %}</td>
+      <td class="nowrap">{{ row.last_seen | ts }}</td>
+      <td class="nowrap">{{ row.created_at | ts }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">{{ t('license.none') }}</p>
+  {% endif %}
+</section>
+<section class="card">
+  <h2>{{ t('license.new') }}</h2>
+  <p class="muted">{{ t('license.new_help') }}</p>
+  <form method="post" action="/licenses" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid">
+      <label>{{ t('license.number') }}
+        <input name="number" inputmode="numeric" pattern="[0-9]{1,4}" value="{{ form_values.number }}" required>
+        <small>1–{{ max_number }}</small>
+      </label>
+      <label>{{ t('license.label') }}
+        <input name="label" maxlength="80" value="{{ form_values.label }}" placeholder="{{ t('license.label_hint') }}">
+      </label>
+    </div>
+    <label>{{ t('license.notes') }}
+      <input name="notes" maxlength="2000" value="{{ form_values.notes }}">
+    </label>
+    <div><button type="submit" class="primary">{{ t('license.create') }}</button></div>
+  </form>
+</section>
+{% endblock %}

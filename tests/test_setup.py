@@ -34,7 +34,7 @@ def test_code_is_normalised(cfg, client):
 def test_full_setup(cfg, owner_client):
     r = owner_client.get("/")
     assert r.status_code == 200 and "Test" in r.text
-    key = cfg.keys_dir / "instance-ed25519.pem"
+    key = cfg.keys_dir / "instance-p256.pem"
     assert stat.S_IMODE(key.stat().st_mode) == 0o600
     # the wizard is closed for good
     assert owner_client.get("/setup").headers["location"] == "/"
