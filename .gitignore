@@ -1,0 +1,17 @@
+# Runtime data (bind mounts): database, instance keys, OS images, builds
+/data/
+.env
+compose.yaml
+# Never commit keys or images
+*.pem
+*.key
+*.jks
+*.keystore
+*.img
+*.simg
+*.lvsimg
+# Python / Go
+__pycache__/
+*.py[cod]
+.venv/
+/installer/dist/

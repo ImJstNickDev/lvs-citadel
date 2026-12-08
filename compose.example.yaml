@@ -1,0 +1,27 @@
+# LVS Citadel — example deployment.
+# Copy to compose.yaml, create .env from .env.example, then: docker compose up -d
+# Only `web` joins the reverse proxy network; nothing publishes host ports.
+services:
+  web:
+    image: ghcr.io/imjstnickdev/lvs-citadel:0.1   # pin a release tag
+    command: ["web"]
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    networks: [internal, proxy]
+
+  worker:
+    image: ghcr.io/imjstnickdev/lvs-citadel:0.1
+    command: ["worker"]
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    networks: [internal]
+
+networks:
+  internal: {}
+  proxy:
+    name: prod-frontend   # existing reverse proxy network (e.g. Nginx Proxy Manager)
+    external: true
