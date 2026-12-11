@@ -1,36 +1,34 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ t('nav.licenses') }}{% endblock %}
 {% block content %}
-<h1>{{ t('nav.licenses') }}</h1>
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ instance_name }}</p>
+    <h1>{{ t('nav.licenses') }}</h1>
+    <p class="lede">{{ t('license.list_lede', n=items | length) }}</p>
+  </div>
+  <div class="actions filters flush">
+    {% if items %}<label class="search"><span class="sr">{{ t('log.search') }}</span>{{ icon('search') }}
+      <input data-filter="#license-rows" data-search placeholder="{{ t('device.filter') }}" autocomplete="off"></label>{% endif %}
+    <button type="button" class="primary" data-dialog="new">{{ icon('plus') }} {{ t('license.new') }}</button>
+  </div>
+</header>
 {% include "_messages.html" %}
-<section class="card">
-  {% if items %}
-  <table class="table">
-    <thead><tr><th>{{ t('license.number') }}</th><th>{{ t('license.label') }}</th><th>{{ t('common.status') }}</th><th>{{ t('device.last_seen') }}</th><th>{{ t('common.created') }}</th></tr></thead>
-    <tbody>
-    {% for i in items %}{% set row = i.row %}
-    <tr>
-      <td class="mono"><a href="/licenses/{{ row.number }}">{{ i.id }}</a></td>
-      <td>{{ row.label or '—' }}</td>
-      <td>{% include "licenses/_state.html" %}{% if row.activated_at and row.activation_secret %} <span class="badge">{{ t('license.code_pending') }}</span>{% endif %}</td>
-      <td class="nowrap">{{ row.last_seen | ts }}</td>
-      <td class="nowrap">{{ row.created_at | ts }}</td>
-    </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="muted">{{ t('license.none') }}</p>
-  {% endif %}
-</section>
-<section class="card">
-  <h2>{{ t('license.new') }}</h2>
-  <p class="muted">{{ t('license.new_help') }}</p>
+
+<dialog class="dlg" id="new" aria-labelledby="new-t"{% if error %} data-open-now{% endif %}>
+  <div class="dlg-box">
+  <header class="dlg-head">
+    <span class="dlg-ico">{{ icon('key') }}</span>
+    <div class="dlg-titles"><h2 id="new-t">{{ t('license.new') }}</h2><p>{{ t('license.new_help') }}</p></div>
+    <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+  </header>
+  {% if error %}<div class="msg err">{{ t(error) }}</div>{% endif %}
   <form method="post" action="/licenses" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="grid">
       <label>{{ t('license.number') }}
-        <input name="number" inputmode="numeric" pattern="[0-9]{1,4}" value="{{ form_values.number }}" required>
+        <input name="number" inputmode="numeric" pattern="[0-9]{1,4}" value="{{ form_values.number }}" required class="mono" autofocus>
         <small>1–{{ max_number }}</small>
       </label>
       <label>{{ t('license.label') }}
@@ -40,7 +38,37 @@
     <label>{{ t('license.notes') }}
       <input name="notes" maxlength="2000" value="{{ form_values.notes }}">
     </label>
-    <div><button type="submit" class="primary">{{ t('license.create') }}</button></div>
+    <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="submit" class="primary">{{ icon('plus') }} {{ t('license.create') }}</button></div>
   </form>
+  </div>
+</dialog>
+{% if not items %}
+<section class="card empty-hero">
+  <div class="empty">{{ icon('key') }}<p><strong>{{ t('license.none_yet') }}</strong></p><p class="muted small">{{ t('license.new_help') }}</p>
+    <p><button type="button" class="primary" data-dialog="new">{{ icon('plus') }} {{ t('license.new') }}</button></p></div>
 </section>
+{% endif %}
+
+{% if items %}
+<section class="card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>{{ t('license.number') }}</th><th>{{ t('license.label') }}</th><th>{{ t('common.status') }}</th><th>{{ t('device.title') }}</th><th>{{ t('device.last_seen') }}</th><th>{{ t('common.created') }}</th></tr></thead>
+    <tbody id="license-rows">
+    {% for i in items %}{% set row = i.row %}
+    <tr data-item>
+      <td><a class="rowlink mono" href="/licenses/{{ row.number }}">{{ i.id }}</a></td>
+      <td>{{ row.label or '—' }}{% if i.tags %} <span class="tag-row inline">{% for tag in i.tags %}<span class="tag c-{{ tag.color }}">{{ tag.name }}</span>{% endfor %}</span>{% endif %}{% if row.notes %}<br><span class="muted small">{{ row.notes | truncate(60) }}</span>{% endif %}</td>
+      <td>{% include "licenses/_state.html" %}{% if row.activated_at and row.activation_secret %} <span class="badge">{{ t('license.code_pending') }}</span>{% endif %}</td>
+      <td>{% if row.activated_at %}<span class="status"><span class="dot {{ 'live' if i.online else '' }}"></span>{{ t('device.online') if i.online else t('device.offline') }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+      <td class="nowrap" title="{{ row.last_seen | ts }}">{{ row.last_seen | ago(t) if row.last_seen else '—' }}</td>
+      <td class="nowrap muted small">{{ row.created_at | ts }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="empty" id="license-rows-empty" hidden>{{ icon('search') }}<p>{{ t('device.no_match') }}</p></div>
+</section>
+{% endif %}
 {% endblock %}

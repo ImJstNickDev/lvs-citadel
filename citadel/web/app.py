@@ -1,4 +1,5 @@
 """FastAPI application factory."""
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -62,6 +63,27 @@ def origin_ok(request: Request) -> bool:
     return False
 
 
+async def _retention_loop(cfg: config_mod.Config) -> None:
+    """The retention policy, at start and then every hour (citadel.retention)."""
+    from citadel import retention
+
+    def once():
+        c = db.connect(cfg.db_path)
+        try:
+            gone = retention.apply(c, cfg.data_dir)
+            if any(gone.values()):
+                log.info("retention: %s", gone)
+        finally:
+            c.close()
+
+    while True:
+        try:
+            await asyncio.to_thread(once)
+        except Exception:       # never stop the loop for one bad pass
+            log.exception("retention pass failed")
+        await asyncio.sleep(3600)
+
+
 def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
     cfg = cfg or config_mod.load()
     db.migrate(cfg.db_path)
@@ -70,10 +92,16 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         announce_setup_code(cfg)
         ensure_instance_key(cfg)
+        task = asyncio.create_task(_retention_loop(cfg))
+        from citadel.worker import Worker
+        app.state.worker = Worker(cfg).start()      # builds and nightly backups, in this process
         yield
+        task.cancel()
+        await asyncio.to_thread(app.state.worker.shutdown)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.cfg = cfg
+    app.state.worker = None
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
     @app.middleware("http")
@@ -109,8 +137,9 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             return deps.render(request, "error.html", status=exc.status_code, code=exc.status_code)
         return PlainTextResponse(str(exc.detail), status_code=exc.status_code)
 
-    from citadel.web import (routes_account, routes_admin, routes_api, routes_auth, routes_licenses,
-                             routes_main, routes_setup)
-    for module in (routes_setup, routes_auth, routes_account, routes_admin, routes_licenses, routes_api, routes_main):
+    from citadel.web import (routes_account, routes_admin, routes_api, routes_auth, routes_fleet, routes_images,
+                             routes_licenses, routes_main, routes_setup)
+    for module in (routes_setup, routes_auth, routes_account, routes_admin, routes_licenses, routes_fleet, routes_images,
+                   routes_api, routes_main):
         app.include_router(module.router)
     return app

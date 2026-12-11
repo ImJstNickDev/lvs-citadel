@@ -1,11 +1,11 @@
-name: Release container image
+name: Release (container image and lvs-installer)
 
 on:
   push:
     tags: ["v*.*.*"]
 
 permissions:
-  contents: read
+  contents: write     # attach lvs-installer binaries to the GitHub release
   packages: write
 
 jobs:
@@ -44,3 +44,16 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  installer:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: lvs-installer
+          path: dist
+      - run: cd dist && sha256sum lvs-installer-* > SHA256SUMS
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*

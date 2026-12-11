@@ -1,0 +1,35 @@
+{#- Live status strip of the license page (reloaded by live.js). Context: lic, st, online. -#}
+{% from "_icons.html" import icon %}
+<div class="facts" data-tablet{% for k in ('brightness', 'volume', 'screen_timeout', 'timezone') %}{% if st[k] is defined %} data-{{ k }}="{{ st[k] }}"{% endif %}{% endfor %}>
+  <div class="fact" title="{{ lic.last_seen | ts }}">
+    <span class="k">{{ t('common.status') }}</span>
+    <span class="v"><span class="dot {{ 'live' if online else '' }}"></span>{{ t('device.online') if online else t('device.offline') }}</span>
+    <span class="s">{{ lic.last_seen | ago(t) }}</span>
+  </div>
+  <div class="fact">
+    <span class="k">{{ t('device.battery') }}</span>
+    {% if st.battery is defined %}
+    <span class="v">{{ st.battery }}%{% if st.charging %} <span class="ok-text" title="{{ t('device.charging') }}">{{ icon('bolt', 'tiny-i') }}</span>{% endif %}</span>
+    <span class="meter {{ 'danger' if st.battery < 15 else ('warn' if st.battery < 35 else 'ok') }}"><span class="w-{{ ((st.battery / 5) | round | int) * 5 }}"></span></span>
+    {% else %}<span class="v faint">—</span>{% endif %}
+  </div>
+  <div class="fact">
+    <span class="k">{{ t('device.storage') }}</span>
+    {% if st.storage_total %}{% set used = ((st.storage_total - st.storage_free) * 100 / st.storage_total) | round | int %}
+    <span class="v" title="{{ t('device.free') }}">{{ st.storage_free | gb }}</span>
+    <span class="meter {{ 'danger' if used > 92 else ('warn' if used > 80 else '') }}"><span class="w-{{ ((used / 5) | round | int) * 5 }}"></span></span>
+    {% else %}<span class="v faint">—</span>{% endif %}
+  </div>
+  <div class="fact" title="{{ st.network or '' }}">
+    <span class="k">{{ t('device.network') }}</span>
+    <span class="v">{{ st.network or '—' }}</span>
+  </div>
+  <div class="fact">
+    <span class="k">{{ t('device.uptime') }}</span>
+    <span class="v">{{ st.uptime | duration }}</span>
+  </div>
+  <div class="fact">
+    <span class="k">Sentinel</span>
+    <span class="v mono">{{ st.sentinel or '—' }}</span>
+  </div>
+</div>

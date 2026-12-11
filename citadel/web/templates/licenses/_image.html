@@ -1,0 +1,51 @@
+{% from "_icons.html" import icon %}
+<section class="card" id="image">
+  <h2>{{ icon('layers') }} {{ t('image.title') }}</h2>
+  <p class="muted small">{{ t('image.help') }}</p>
+  {% if not img_releases %}
+  <p class="muted">{{ t('image.no_releases') }}</p>
+  {% elif not img_sentinel %}
+  <p class="muted">{{ t('image.no_sentinel') }} <a href="/apps">{{ t('nav.apps') }}</a></p>
+  {% else %}
+  <form method="post" action="/licenses/{{ lic.number }}/builds" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>{{ t('image.release') }}
+      <select name="release">{% for r in img_releases %}<option value="{{ r.name }}" data-hint="{{ r.device or '' }}">{{ r.name }}</option>{% endfor %}</select>
+    </label>
+    <div class="field">
+      <span class="field-k">{{ t('image.apps') }}</span>
+      <div class="app-picks">
+        <label class="switch-row"><span><strong>LVS Sentinel</strong><small>{{ img_sentinel.version_name }} · {{ t('app.required') }}</small></span><input type="checkbox" class="switch" checked disabled></label>
+        {% for a in img_apps %}
+        <label class="switch-row"><span><strong class="mono">{{ a.package }}</strong><small>{{ a.version_name }}</small></span>
+          <input type="checkbox" class="switch" name="app" value="{{ a.package }}" {% if a.package in img_chosen %}checked{% endif %}></label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="form-foot"><button type="submit" class="primary small">{{ icon('layers') }} {{ t('image.build') }}</button></div>
+  </form>
+  {% endif %}
+  {% if img_builds %}
+  <h3>{{ t('image.recent') }}</h3>
+  <ul class="builds">
+    {% for b in img_builds[:4] %}
+    <li>
+      <div class="b-main">
+        <span class="b-title"><span class="mono">{{ b.row.release }}</span> {% include "_build_state.html" %}</span>
+        <span class="b-meta" title="{{ b.apps | join(' · ') }}">#{{ b.row.id }} · {{ b.row.created_at | ts }}{% if b.row.state == 'done' %} · {{ b.row.bytes | size }}{% endif %} · Sentinel {{ b.sentinel or '?' }} · {{ t('image.n_apps', n=b.apps | length) }}</span>
+        {% if b.row.error %}<span class="danger-text small">{{ b.row.error }}</span>{% endif %}
+      </div>
+      <div class="b-act">
+        {% if b.row.state == 'done' %}<a class="button secondary small" href="/builds/{{ b.row.id }}/download" title="{{ b.name }} · system sha256 {{ b.row.target_sha256 }}">{{ icon('download') }} {{ t('image.download') }}</a>{% endif %}
+        {% if b.row.state in ('done', 'failed') %}
+        <form method="post" action="/builds/{{ b.row.id }}/delete" class="inline" data-confirm="{{ t('image.confirm_delete') }}" data-confirm-ok="{{ t('common.delete') }}" data-danger>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="icon-btn" aria-label="{{ t('common.delete') }}" title="{{ t('common.delete') }}">{{ icon('trash') }}</button>
+        </form>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if img_builds | length > 4 %}<p class="more-link"><a href="/images">{{ t('image.all_n', n=img_builds | length) }} →</a></p>{% endif %}
+  {% endif %}
+</section>

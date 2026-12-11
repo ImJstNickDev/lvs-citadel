@@ -1,7 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ t('account.title') }}{% endblock %}
 {% block content %}
-<h1>{{ t('account.title') }}</h1>
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ instance_name }}</p>
+    <h1>{{ t('account.title') }}</h1>
+  </div>
+</header>
 {% include "_messages.html" %}
 <div class="grid two">
   <section class="card" id="password">
@@ -85,4 +90,4 @@
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/passkeys.js?v={{ version }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/passkeys.js?v={{ asset_v }}"></script>{% endblock %}

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('screen.title') }} · {{ id }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow"><a href="/licenses/{{ lic.number }}#assist">{{ icon('back') }} {{ id }}{% if lic.label %} · {{ lic.label }}{% endif %}</a></p>
+    <h1>{{ t('screen.title') }}</h1>
+    <p class="muted small">{{ t('screen.sub') }}</p>
+  </div>
+</header>
+
+<div class="scr" id="screen" data-ws="/licenses/{{ lic.number }}/screen/ws"
+     data-s-connecting="{{ t('screen.s_connecting') }}" data-s-waiting="{{ t('screen.s_waiting') }}"
+     data-s-live="{{ t('screen.s_live') }}" data-s-closed="{{ t('screen.s_closed') }}"
+     data-e-offline="{{ t('screen.e_offline') }}" data-e-busy="{{ t('screen.e_busy') }}"
+     data-e-codec="{{ t('screen.e_codec') }}" data-e-denied="{{ t('screen.e_denied') }}"
+     data-e-no-packets="{{ t('screen.e_no_packets') }}" data-e-no-config="{{ t('screen.e_no_config') }}"
+     data-e-no-decode="{{ t('screen.e_no_decode') }}"
+     data-shot-name="{{ id }}">
+  <div class="scr-stage" data-control="off">
+    <canvas class="scr-canvas" width="1280" height="800" tabindex="0" aria-label="{{ t('screen.canvas') }}"></canvas>
+    <div class="scr-overlay" data-overlay>
+      <span class="scr-spinner" aria-hidden="true"></span>
+      <p class="scr-msg" data-msg>{{ t('screen.s_connecting') }}</p>
+      <button type="button" class="secondary small" data-reconnect hidden>{{ icon('restart') }} {{ t('screen.reconnect') }}</button>
+    </div>
+  </div>
+
+  <aside class="scr-side">
+    <section class="card scr-card">
+      <div class="scr-status"><span class="dot" data-dot></span><strong data-state>{{ t('screen.s_connecting') }}</strong>
+        <span class="mono tiny muted" data-stats></span></div>
+      <p class="muted tiny">{{ t('screen.no_notice') }}</p>
+    </section>
+
+    <section class="card scr-card">
+      <label class="switch-row scr-control"><span><strong>{{ icon('pointer') }} {{ t('screen.control') }}</strong>
+        <small data-control-help data-off="{{ t('screen.control_off') }}" data-on="{{ t('screen.control_on') }}">{{ t('screen.control_off') }}</small></span>
+        <input type="checkbox" class="switch" data-control-switch disabled></label>
+      <div class="scr-keys" role="group" aria-label="{{ t('screen.keys') }}">
+        <button type="button" class="scr-key" data-key="back" disabled title="{{ t('screen.k_back') }}">{{ icon('nav-back') }}<span>{{ t('screen.k_back') }}</span></button>
+        <button type="button" class="scr-key" data-key="home" disabled title="{{ t('screen.k_home') }}">{{ icon('home') }}<span>{{ t('screen.k_home') }}</span></button>
+        <button type="button" class="scr-key" data-key="recents" disabled title="{{ t('screen.k_recents') }}">{{ icon('recents') }}<span>{{ t('screen.k_recents') }}</span></button>
+        <button type="button" class="scr-key" data-key="vol_down" disabled title="{{ t('screen.k_vol_down') }}">{{ icon('vol-down') }}<span>{{ t('screen.k_vol_down') }}</span></button>
+        <button type="button" class="scr-key" data-key="vol_up" disabled title="{{ t('screen.k_vol_up') }}">{{ icon('vol-up') }}<span>{{ t('screen.k_vol_up') }}</span></button>
+        <button type="button" class="scr-key" data-key="wake" disabled title="{{ t('screen.k_wake') }}">{{ icon('sun') }}<span>{{ t('screen.k_wake') }}</span></button>
+      </div>
+      <p class="muted tiny scr-hint">{{ icon('keyboard') }} {{ t('screen.keyboard_hint') }}</p>
+    </section>
+
+    <section class="card scr-card">
+      <span class="field-k">{{ t('screen.quality') }}</span>
+      <div class="seg full" role="tablist" data-quality>
+        <button type="button" role="tab" data-q="low" aria-selected="false">{{ t('screen.q_low') }}</button>
+        <button type="button" role="tab" data-q="mid" aria-selected="true">{{ t('screen.q_mid') }}</button>
+        <button type="button" role="tab" data-q="high" aria-selected="false">{{ t('screen.q_high') }}</button>
+      </div>
+      <p class="muted tiny">{{ t('screen.quality_help') }}</p>
+      <div class="scr-tools">
+        <button type="button" class="secondary small" data-shot>{{ icon('camera') }}<span>{{ t('screen.save_frame') }}</span></button>
+        <button type="button" class="secondary small" data-full>{{ icon('expand') }}<span>{{ t('screen.fullscreen') }}</span></button>
+      </div>
+    </section>
+  </aside>
+</div>
+<script src="/static/screen.js?v={{ asset_v }}" defer></script>
+{% endblock %}

@@ -1,0 +1,1 @@
+{% if b.row.state == 'done' %}<span class="badge ok">{{ t('image.state_done') }}</span>{% elif b.row.state == 'failed' %}<span class="badge danger">{{ t('image.state_failed') }}</span>{% elif b.row.state == 'running' %}<span class="badge">{{ t('image.state_running') }}</span>{% else %}<span class="badge">{{ t('image.state_queued') }}</span>{% endif %}

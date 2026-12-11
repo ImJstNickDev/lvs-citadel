@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% macro dlg_head(title, sub='', ic='') %}
+    <header class="dlg-head">
+      {% if ic %}<span class="dlg-ico">{{ icon(ic) }}</span>{% endif %}
+      <div class="dlg-titles"><h2>{{ title }}</h2>{% if sub %}<p data-sub>{{ sub }}</p>{% endif %}</div>
+      <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+    </header>
+{% endmacro %}
+{% block title %}{{ t('files.title') }} · {{ id }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow"><a href="/licenses/{{ lic.number }}#assist">{{ icon('back') }} {{ id }}{% if lic.label %} · {{ lic.label }}{% endif %}</a></p>
+    <h1>{{ t('files.title') }}</h1>
+    <p class="muted small">{{ t('files.sub') }}</p>
+  </div>
+</header>
+
+<div class="fm" id="fm" data-base="/licenses/{{ lic.number }}/files" data-csrf="{{ csrf }}" data-max-upload="{{ max_upload }}"
+     data-online="{{ 1 if online else 0 }}">
+  <aside class="fm-side card">
+    <nav class="fm-places" aria-label="{{ t('files.places') }}">
+      <button type="button" class="fm-place" data-place="/">{{ icon('tablet') }}<span>{{ t('files.internal') }}</span></button>
+      {% for p in places %}
+      <button type="button" class="fm-place" data-place="/{{ p }}">{{ icon({'Download': 'download', 'Documents': 'file-text', 'DCIM': 'camera', 'Pictures': 'image', 'Movies': 'film', 'Music': 'music'}[p]) }}<span>{{ t('files.place_' ~ p | lower) }}</span></button>
+      {% endfor %}
+    </nav>
+    <div class="fm-space" data-space hidden>
+      <div class="fm-space-bar"><span data-space-fill></span></div>
+      <p class="tiny muted" data-space-text></p>
+    </div>
+  </aside>
+
+  <section class="fm-main card" data-drop-zone>
+    <div class="fm-bar">
+      <div class="fm-nav">
+        <button type="button" class="icon-btn" data-act="back" title="{{ t('files.back') }} (Alt+←)" aria-label="{{ t('files.back') }}">{{ icon('back') }}</button>
+        <button type="button" class="icon-btn" data-act="forward" title="{{ t('files.forward') }} (Alt+→)" aria-label="{{ t('files.forward') }}">{{ icon('next') }}</button>
+        <button type="button" class="icon-btn" data-act="up" title="{{ t('files.up') }} (Alt+↑)" aria-label="{{ t('files.up') }}">{{ icon('arrow-up') }}</button>
+        <button type="button" class="icon-btn" data-act="refresh" title="{{ t('files.refresh') }} (F5)" aria-label="{{ t('files.refresh') }}">{{ icon('restart') }}</button>
+      </div>
+      <ol class="fm-crumbs" data-crumbs aria-label="{{ t('files.path') }}"></ol>
+      <label class="fm-search">{{ icon('search') }}<input type="search" data-fm-filter placeholder="{{ t('files.filter') }}" aria-label="{{ t('files.filter') }}" autocomplete="off"></label>
+    </div>
+
+    <div class="fm-tools">
+      <div class="fm-tools-main" data-tools-main>
+        <button type="button" class="secondary small" data-act="mkdir" title="{{ t('files.new_folder') }}">{{ icon('folder-plus') }}<span class="lbl">{{ t('files.new_folder') }}</span></button>
+        <button type="button" class="secondary small" data-act="upload" title="{{ t('files.upload') }}">{{ icon('upload') }}<span class="lbl">{{ t('files.upload') }}</span></button>
+        <button type="button" class="secondary small" data-act="upload-dir" title="{{ t('files.upload_folder') }}">{{ icon('cloud-up') }}<span class="lbl">{{ t('files.upload_folder') }}</span></button>
+      </div>
+      <div class="fm-tools-sel" data-tools-sel aria-live="polite">
+        <span class="fm-count" data-sel-count></span>
+        <button type="button" class="secondary small" data-act="download">{{ icon('download') }} {{ t('files.download') }}</button>
+        <button type="button" class="secondary small" data-act="rename">{{ icon('pencil') }} {{ t('files.rename') }}</button>
+        <button type="button" class="secondary small" data-act="move">{{ icon('folder-move') }} {{ t('files.move') }}</button>
+        <button type="button" class="danger small" data-act="delete">{{ icon('trash') }} {{ t('files.delete') }}</button>
+        <button type="button" class="icon-btn" data-act="clear" title="{{ t('files.clear') }} (Esc)" aria-label="{{ t('files.clear') }}">{{ icon('x') }}</button>
+      </div>
+      <div class="fm-tools-view">
+        <div class="seg fm-sort" role="group" aria-label="{{ t('files.sort') }}">
+          <button type="button" data-sort="name">{{ t('files.col_name') }}</button>
+          <button type="button" data-sort="size">{{ t('files.col_size') }}</button>
+          <button type="button" data-sort="date">{{ t('files.col_date') }}</button>
+        </div>
+        <button type="button" class="icon-btn" data-act="hidden" aria-pressed="false" title="{{ t('files.hidden') }}" aria-label="{{ t('files.hidden') }}">{{ icon('eye-off') }}</button>
+        <div class="seg fm-views" role="group" aria-label="{{ t('files.view') }}">
+          <button type="button" data-view="grid" title="{{ t('files.view_grid') }}" aria-label="{{ t('files.view_grid') }}">{{ icon('grid') }}</button>
+          <button type="button" data-view="list" title="{{ t('files.view_list') }}" aria-label="{{ t('files.view_list') }}">{{ icon('rows') }}</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fm-head" data-list-head>
+      <button type="button" data-sort="name">{{ t('files.col_name') }}<span class="fm-arrow"></span></button>
+      <button type="button" data-sort="size">{{ t('files.col_size') }}<span class="fm-arrow"></span></button>
+      <button type="button" data-sort="date">{{ t('files.col_date') }}<span class="fm-arrow"></span></button>
+    </div>
+
+    <div class="fm-view" data-view-area tabindex="0" aria-label="{{ t('files.items') }}">
+      <div class="fm-items" data-items role="listbox" aria-multiselectable="true"></div>
+      <div class="fm-empty" data-empty hidden>
+        <span class="fm-empty-ico">{{ icon('folder') }}</span>
+        <strong data-empty-title></strong>
+        <p class="muted small" data-empty-text></p>
+        <button type="button" class="secondary small" data-act="retry" hidden>{{ icon('restart') }} {{ t('files.retry') }}</button>
+      </div>
+      <div class="fm-loading" data-loading><span class="scr-spinner" aria-hidden="true"></span></div>
+      <div class="fm-marquee" data-marquee hidden></div>
+    </div>
+
+    <div class="fm-drop" data-drop hidden>
+      <div class="fm-drop-box">
+        <span class="fm-drop-ico">{{ icon('cloud-up') }}</span>
+        <strong data-drop-title></strong>
+        <span class="muted small">{{ t('files.drop_sub') }}</span>
+      </div>
+    </div>
+    <p class="fm-hint tiny muted">{{ t('files.hint') }}</p>
+  </section>
+</div>
+
+<aside class="fm-transfers" data-transfers hidden aria-live="polite">
+  <header><strong data-tr-title></strong><button type="button" class="icon-btn" data-tr-clear aria-label="{{ t('common.close') }}">{{ icon('x') }}</button></header>
+  <ul data-tr-list></ul>
+</aside>
+
+<input type="file" multiple hidden data-pick-files>
+<input type="file" multiple hidden webkitdirectory data-pick-dir>
+
+<dialog id="fm-dlg-name" class="dlg" aria-label="{{ t('files.new_folder') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('files.new_folder'), '', 'folder-plus') }}
+    <form class="stack" data-name-form>
+      <label><span data-name-label>{{ t('files.name') }}</span><input name="name" maxlength="255" required autocomplete="off" spellcheck="false"></label>
+      <p class="fm-err small" data-name-err hidden></p>
+      <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="submit" class="primary" data-name-ok>{{ t('common.save') }}</button></div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="fm-dlg-delete" class="dlg" aria-label="{{ t('files.delete') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('files.delete_title'), '', 'trash') }}
+    <ul class="fm-dlg-list" data-del-list></ul>
+    <div class="note">{{ icon('alert') }}<span>{{ t('files.delete_warn') }}</span></div>
+    <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="button" class="danger" data-del-ok>{{ icon('trash') }} {{ t('files.delete') }}</button></div>
+  </div>
+</dialog>
+
+<dialog id="fm-dlg-conflict" class="dlg" aria-label="{{ t('files.conflict_title') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('files.conflict_title'), '', 'alert') }}
+    <p data-conflict-text></p>
+    <label class="check-row"><input type="checkbox" data-conflict-all> <span data-conflict-all-text></span></label>
+    <div class="dlg-actions">
+      <button type="button" class="ghost" data-choice="skip">{{ t('files.skip') }}</button>
+      <button type="button" class="secondary" data-choice="keep">{{ t('files.keep_both') }}</button>
+      <button type="button" class="primary" data-choice="replace" data-replace-label="{{ t('files.replace') }}" data-merge-label="{{ t('files.merge') }}">{{ t('files.replace') }}</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="fm-dlg-move" class="dlg dlg-wide" aria-label="{{ t('files.move') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('files.move_title'), ' ', 'folder-move') }}
+    <ol class="fm-crumbs small" data-move-crumbs></ol>
+    <div class="fm-move-list" data-move-list></div>
+    <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="button" class="primary" data-move-ok>{{ icon('folder-move') }} {{ t('files.move_here') }}</button></div>
+  </div>
+</dialog>
+
+<dialog id="fm-dlg-preview" class="dlg fm-preview" aria-label="{{ t('files.preview') }}">
+  <div class="fm-pv-box">
+    <header class="fm-pv-head">
+      <div class="fm-pv-titles"><strong data-pv-name></strong><span class="tiny muted" data-pv-meta></span></div>
+      <button type="button" class="secondary small" data-pv-download>{{ icon('download') }} {{ t('files.download') }}</button>
+      <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+    </header>
+    <div class="fm-pv-stage" data-pv-stage></div>
+    <button type="button" class="fm-pv-nav prev" data-pv-prev aria-label="{{ t('files.previous') }}">{{ icon('back') }}</button>
+    <button type="button" class="fm-pv-nav next" data-pv-next aria-label="{{ t('files.next') }}">{{ icon('next') }}</button>
+  </div>
+</dialog>
+
+<div class="fm-drag-ghost" data-ghost aria-hidden="true"><span class="fm-ghost-ico">{{ icon('file') }}</span><span data-ghost-text></span></div>
+
+<template data-icons>
+  <span data-i="folder">{{ icon('folder') }}</span><span data-i="file">{{ icon('file') }}</span>
+  <span data-i="image">{{ icon('image') }}</span><span data-i="video">{{ icon('film') }}</span>
+  <span data-i="audio">{{ icon('music') }}</span><span data-i="text">{{ icon('file-text') }}</span>
+  <span data-i="zip">{{ icon('file-zip') }}</span><span data-i="apk">{{ icon('android') }}</span>
+  <span data-i="check">{{ icon('check') }}</span><span data-i="x">{{ icon('x') }}</span>
+  <span data-i="upload">{{ icon('upload') }}</span><span data-i="download">{{ icon('download') }}</span>
+  <span data-i="next">{{ icon('next') }}</span><span data-i="alert">{{ icon('alert') }}</span>
+</template>
+<script type="application/json" id="fm-i18n">{{ {
+  'items_n': t('files.items_n'), 'items_1': t('files.items_1'), 'selected_n': t('files.selected_n'), 'selected_1': t('files.selected_1'),
+  'empty': t('files.empty'), 'empty_sub': t('files.empty_sub'), 'no_match': t('files.no_match'), 'no_match_sub': t('files.no_match_sub'),
+  'offline': t('files.offline'), 'offline_sub': t('files.offline_sub'), 'error': t('files.error'),
+  'internal': t('files.internal'), 'space': t('files.space'), 'drop_here': t('files.drop_here'), 'drop_into': t('files.drop_into'),
+  'new_folder': t('files.new_folder'), 'new_folder_name': t('files.new_folder_name'), 'rename': t('files.rename'), 'name': t('files.name'),
+  'delete_1': t('files.delete_1'), 'delete_n': t('files.delete_n'), 'conflict_file': t('files.conflict_file'), 'conflict_dir': t('files.conflict_dir'),
+  'conflict_all': t('files.conflict_all'), 'move_sub': t('files.move_sub'), 'move_here': t('files.move_here'),
+  'tr_uploading': t('files.tr_uploading'), 'tr_done': t('files.tr_done'), 'tr_failed': t('files.tr_failed'), 'tr_files': t('files.tr_files'),
+  'tr_download': t('files.tr_download'), 'tr_cancelled': t('files.tr_cancelled'), 'moved': t('files.moved'), 'no_preview': t('files.no_preview'),
+  'too_big': t('files.too_big'), 'folder_items': t('files.folder_items'), 'folder_1': t('files.folder_1'), 'leave': t('files.leave'),
+  'e_exists': t('files.e_exists'), 'e_not_found': t('files.e_not_found'), 'e_space': t('files.e_space'), 'e_bad_name': t('files.e_bad_name'),
+  'e_inside': t('files.e_inside'), 'e_offline': t('files.e_offline'), 'e_old': t('files.e_old'), 'e_busy': t('files.e_busy'),
+} | tojson }}</script>
+{% endblock %}
+{% block scripts %}<script src="/static/files.js?v={{ asset_v }}"></script>{% endblock %}

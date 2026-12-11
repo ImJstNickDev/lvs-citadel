@@ -1,0 +1,11 @@
+{#- Device details (live part "info"). Context: lic, st, info. -#}
+<dl class="kv">
+  <dt>{{ t('device.model') }}</dt><dd>{% if info.manufacturer and info.manufacturer != 'unknown' %}{{ info.manufacturer }} {% endif %}{{ info.model or '—' }}{% if info.serial %} <span class="mono small muted">{{ info.serial }}</span>{% endif %}</dd>
+  <dt>Android</dt><dd class="mono small wrap">{{ st.android or info.android or '—' }}{% if st.build or info.build %}<br><span class="muted">{{ st.build or info.build }}</span>{% endif %}</dd>
+  <dt>Sentinel</dt><dd class="mono">{{ st.sentinel or info.sentinel or '—' }}</dd>
+  <dt>{{ t('device.owner') }}</dt><dd>{% if st.device_owner %}<span class="badge ok">{{ t('common.yes') }}</span>{% elif st.device_owner is defined %}<span class="badge danger">{{ t('common.no') }}</span>{% else %}—{% endif %}</dd>
+  <dt>{{ t('device.last_seen') }}</dt><dd>{{ lic.last_seen | ts }}{% if lic.last_ip %} <span class="muted small mono">{{ lic.last_ip }}</span>{% endif %}</dd>
+  <dt>{{ t('device.storage') }}</dt><dd>{% if st.storage_total %}{{ st.storage_free | gb }} / {{ st.storage_total | gb }} {{ t('device.free') }}{% else %}—{% endif %}</dd>
+  <dt>{{ t('device.activated') }}</dt><dd>{{ lic.activated_at | ts }}{% if lic.activations > 1 %} <span class="muted small">({{ t('device.activations', n=lic.activations) }})</span>{% endif %}</dd>
+  {% if st.adb_wifi %}<dt>adb</dt><dd class="mono small">adb connect {{ st.adb_wifi }}</dd>{% endif %}
+</dl>

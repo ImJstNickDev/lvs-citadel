@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('stackshot.title') }} #{{ cmd.id }} · {{ id }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow"><a href="/licenses/{{ lic.number }}#stackshot">{{ icon('back') }} {{ id }}{% if lic.label %} · {{ lic.label }}{% endif %}</a></p>
+    <h1>{{ t('stackshot.title') }} <span class="muted">#{{ cmd.id }}</span></h1>
+    <p class="muted small">{{ t('stackshot.level_' ~ args.level) }} · {{ cmd.created_at | ts }} · {{ cmd.created_by }}
+      {% if s %} · {{ s.device.model or '' }} · Sentinel {{ s.device.sentinel or '?' }}{% endif %}</p>
+  </div>
+  {% if s %}
+  <div class="actions"><a class="button secondary" href="/licenses/{{ lic.number }}/stackshots/{{ cmd.id }}.zip">{{ icon('download') }} {{ t('stackshot.download_bundle') }}</a></div>
+  {% endif %}
+</header>
+
+{% if not s %}
+<section class="card">
+  {% if cmd.state == 'pending' %}<p>{{ t('stackshot.still_running') }}</p>
+  {% elif cmd.state == 'failed' %}<p class="danger-text">{{ cmd.result or t('stackshot.failed') }}</p>
+  {% else %}<p class="muted">{{ t('stackshot.no_bundle') }}</p>{% endif %}
+</section>
+{% else %}
+
+<section class="card ss-hero">
+  <div class="ss-tally">
+    <div class="tally critical"><strong>{{ s.counts.critical }}</strong><span>{{ t('stackshot.sev_critical') }}</span></div>
+    <div class="tally warn"><strong>{{ s.counts.warn }}</strong><span>{{ t('stackshot.sev_warn') }}</span></div>
+    <div class="tally info"><strong>{{ s.counts.info }}</strong><span>{{ t('stackshot.sev_info') }}</span></div>
+  </div>
+  <div class="ss-facts">
+    <div><span class="k">{{ t('stackshot.window') }}</span><span>{{ (s.started / 1000) | hm }} → {{ ((s.ended or s.started) / 1000) | hm }} · {{ s.seconds }} s</span></div>
+    <div><span class="k">{{ t('stackshot.measures') }}</span><span>{{ s.samples }} · {{ t('stackshot.every_half') }}</span></div>
+    <div><span class="k">{{ t('stackshot.screens') }}</span><span>{{ s.screens | length }}</span></div>
+    <div><span class="k">{{ t('stackshot.content') }}</span><span>{{ t('stackshot.content_full') if s.full else t('stackshot.content_basic') }}</span></div>
+  </div>
+</section>
+
+{# ---------- findings ---------- #}
+<section class="card spaced" id="findings">
+  <div class="card-head"><h2>{{ icon('alert') }} {{ t('stackshot.findings') }}</h2>
+    {% if s.findings %}<div class="seg small" role="tablist" data-ss-filter>
+      <button type="button" role="tab" aria-selected="true" data-f="all">{{ t('stackshot.f_all') }}</button>
+      <button type="button" role="tab" aria-selected="false" data-f="problems">{{ t('stackshot.f_problems') }}</button>
+    </div>{% endif %}</div>
+  {% if s.findings %}
+  <ul class="findings">
+    {% for f in s.findings %}
+    <li class="finding {{ f.severity }}" data-sev="{{ f.severity }}">
+      <span class="dot {{ 'danger' if f.severity == 'critical' else 'warn' if f.severity == 'warn' else '' }}"></span>
+      <span class="f-main">
+        <strong>{{ t('stackshot.f_' ~ f.kind, **f.params) }}</strong>
+        <span class="muted small">{% if f.first %}{{ f.first }}{% if f.last and f.last != f.first %} – {{ f.last }}{% endif %}{% endif %}
+          {% if f.params.app and f.kind not in ('crash', 'anr', 'native_crash', 'lmk', 'kill', 'restart') %} · {{ f.params.app }}{% endif %}</span>
+      </span>
+      <span class="f-count" title="{{ t('stackshot.times', n=f.count) }}">×{{ f.count }}</span>
+      {% if f.examples %}
+      <button type="button" class="ghost small" data-ss-example>{{ t('stackshot.details') }}</button>
+      <template>{% for e in f.examples %}<pre class="output">{{ e }}</pre>{% endfor %}</template>
+      {% else %}<span></span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty">{{ icon('check') }}<p>{{ t('stackshot.no_findings') }}</p></div>
+  {% endif %}
+</section>
+
+{# ---------- measurements ---------- #}
+{% if charts %}
+<section class="card spaced" id="charts">
+  <div class="card-head"><h2>{{ icon('pulse') }} {{ t('stackshot.charts') }}</h2><span class="muted small" data-ss-cursor>&nbsp;</span></div>
+  <div class="ss-charts" data-ss-charts data-t="{{ s.series.t | tojson | forceescape }}">
+    {% for c in charts %}
+    <figure class="ss-chart" data-values="{{ c['values'] | tojson | forceescape }}" data-unit="{{ c.unit }}">
+      <figcaption><span>{{ t('stackshot.s_' ~ c.key) }}</span>
+        <span class="mono small"><span class="muted">{{ t('stackshot.min') }}</span> {{ c.stats.min }} <span class="muted">{{ t('stackshot.avg') }}</span> {{ c.stats.avg }} <span class="muted">{{ t('stackshot.max') }}</span> {{ c.stats.max }} {{ c.unit }}
+          <b class="ss-now"></b></span></figcaption>
+      <svg viewBox="0 0 {{ c.width }} {{ c.height }}" preserveAspectRatio="none" role="img" aria-label="{{ t('stackshot.s_' ~ c.key) }}">
+        {% for g in s.gaps %}<rect class="gap" x="{{ g.t / s.series.t[-1] * c.width }}" width="{{ [g.seconds / s.series.t[-1] * c.width, 2] | max }}" y="0" height="{{ c.height }}"/>{% endfor %}
+        {% for seg in c.lines %}<polyline points="{{ seg }}" class="line"/>{% endfor %}
+        <line class="cursor" x1="0" x2="0" y1="0" y2="{{ c.height }}"/>
+      </svg>
+    </figure>
+    {% endfor %}
+  </div>
+  {% if s.gaps %}<p class="muted tiny chart-legend"><span class="swatch gap"></span> {{ t('stackshot.gap_legend') }}</p>{% endif %}
+</section>
+{% endif %}
+
+{# ---------- foreground apps ---------- #}
+{% if s.apps and s.series.t %}
+<section class="card spaced">
+  <h2>{{ icon('package') }} {{ t('stackshot.apps') }}</h2>
+  {% set total = [s.series.t[-1], 1] | max %}
+  <div class="ss-apps">
+    {% for a in s.apps %}
+    <span class="ss-app {{ 'off' if a.app == 'screen_off' }}" data-w="{{ ((a.to - a.from) / total * 100) | round(2) }}"
+      title="{{ t('stackshot.screen_off') if a.app == 'screen_off' else (a.app or '?') }} · {{ (a.to - a.from) | round(1) }} s">
+      <span>{{ t('stackshot.screen_off') if a.app == 'screen_off' else (a.app or '?') }}</span></span>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{# ---------- screenshots ---------- #}
+{% if s.screens %}
+<section class="card spaced">
+  <h2>{{ icon('camera') }} {{ t('stackshot.screens') }}</h2>
+  <div class="ss-shots">
+    {% for sc in s.screens %}
+    <button type="button" class="ss-shot" data-ss-shot="/licenses/{{ lic.number }}/stackshots/{{ cmd.id }}/screens/{{ sc.name }}">
+      <img src="/licenses/{{ lic.number }}/stackshots/{{ cmd.id }}/screens/{{ sc.name }}" alt="{{ t('stackshot.screen_at', s=sc.t) }}" loading="lazy">
+      <span class="mono tiny">+{{ sc.t }} s</span></button>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{# ---------- what is in the bundle ---------- #}
+<section class="card spaced">
+  <h2>{{ icon('file') }} {{ t('stackshot.files') }}</h2>
+  <p class="muted small">{{ t('stackshot.files_help') }}</p>
+  <ul class="ss-files mono small">
+    {% for f in s.files if not f.name.startswith('screens/') %}<li><span>{{ f.name }}</span><span class="muted">{{ f.size | size }}</span></li>{% endfor %}
+  </ul>
+</section>
+
+<dialog id="dlg-ss" class="dlg dlg-wide" aria-label="{{ t('stackshot.details') }}">
+  <div class="dlg-box">
+    <header class="dlg-head"><div class="dlg-titles"><h2 data-ss-title></h2></div>
+      <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button></header>
+    <div class="ss-dlg-body" data-ss-body></div>
+  </div>
+</dialog>
+{% endif %}
+<script src="/static/stackshot.js?v={{ asset_v }}" defer></script>
+{% endblock %}

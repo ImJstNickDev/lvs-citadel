@@ -64,3 +64,8 @@ def sign(keys_dir: Path, payload: dict) -> dict:
     raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
     sig = load_private(keys_dir).sign(raw, ec.ECDSA(hashes.SHA256()))
     return {"p": b64u(raw), "s": b64u(sig)}
+
+
+def clear_cache() -> None:
+    """After a restore put another key in place."""
+    _load.cache_clear()

@@ -1,50 +1,90 @@
-<!doctype html>
+{% from "_icons.html" import icon %}<!doctype html>
 <html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>{% block title %}{{ instance_name }}{% endblock %} · LVS Citadel</title>
-<link rel="stylesheet" href="/static/citadel.css?v={{ version }}">
+<link rel="stylesheet" href="/static/citadel.css?v={{ asset_v }}">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+{% if refresh %}<meta http-equiv="refresh" content="5">{% endif %}
 </head>
-<body class="{% block body_class %}{% endblock %}">
-<header class="top">
-  <a class="brand" href="/"><span class="mark">LVS</span><span class="word">Citadel</span></a>
-  {% if user %}
-  <nav class="main-nav">
-    <a href="/" {% if request.url.path == '/' %}aria-current="page"{% endif %}>{{ t('nav.dashboard') }}</a>
-    <a href="/devices" {% if request.url.path.startswith('/devices') %}aria-current="page"{% endif %}>{{ t('nav.devices') }}</a>
-    <a href="/licenses" {% if request.url.path.startswith('/licenses') %}aria-current="page"{% endif %}>{{ t('nav.licenses') }}</a>
-    {% for key in ['images', 'apps'] %}
-    <span class="soon" title="{{ t('nav.soon') }}">{{ t('nav.' ~ key) }}</span>
+<body class="{% block body_class %}{% endblock %}{{ ' with-nav' if user }}" data-search-placeholder="{{ t('common.search') }}" data-no-match="{{ t('device.no_match') }}">
+{% if user %}
+{% set path = request.url.path %}
+<aside class="side" id="side">
+  <a class="brand" href="/" aria-label="LVS Citadel">
+    <span class="mark">LVS</span>
+    <span class="word">Citadel</span>
+  </a>
+  <p class="instance" title="{{ instance_name }}">{{ instance_name }}</p>
+  <nav class="nav" aria-label="{{ t('nav.main') }}">
+    {% for href, key, ic in [('/', 'dashboard', 'dashboard'), ('/devices', 'devices', 'tablet'), ('/licenses', 'licenses', 'key'),
+                             ('/images', 'images', 'layers'), ('/apps', 'apps', 'package'), ('/logs', 'audit', 'log')] %}
+    {% set on = (path == '/') if href == '/' else (path.startswith(href) or (key == 'audit' and path.startswith('/audit'))) %}
+    <a href="{{ href }}" {% if on %}aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ t('nav.' ~ key) }}</span></a>
     {% endfor %}
-    <a href="/audit" {% if request.url.path.startswith('/audit') %}aria-current="page"{% endif %}>{{ t('nav.audit') }}</a>
     {% if user.role == 'owner' %}
-    <a href="/admin/users" {% if request.url.path.startswith('/admin') %}aria-current="page"{% endif %}>{{ t('nav.admin') }}</a>
+    <a href="/admin/users" {% if path.startswith('/admin') %}aria-current="page"{% endif %}>{{ icon('shield') }}<span>{{ t('nav.admin') }}</span></a>
     {% endif %}
   </nav>
   <div class="me">
-    <a href="/account" {% if request.url.path.startswith('/account') %}aria-current="page"{% endif %}>{{ user.username }}</a>
-    <span class="badge">{{ t('role.' ~ user.role) }}</span>
+    <a class="who" href="/account" {% if path.startswith('/account') %}aria-current="page"{% endif %}>
+      <span class="avatar" aria-hidden="true">{{ user.username[:1] | upper }}</span>
+      <span class="who-text"><span class="name">{{ user.username }}</span><span class="role">{{ t('role.' ~ user.role) }}</span></span>
+    </a>
     <form method="post" action="/logout" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="link" type="submit">{{ t('nav.logout') }}</button>
+      <button class="icon-btn" type="submit" title="{{ t('nav.logout') }}" aria-label="{{ t('nav.logout') }}">{{ icon('logout') }}</button>
     </form>
   </div>
-  {% else %}
-  <div class="me lang-switch">
-    {% for code, label in langs.items() %}
-    <a href="/lang/{{ code }}" {% if code == lang %}aria-current="true"{% endif %}>{{ code | upper }}</a>
-    {% endfor %}
-  </div>
-  {% endif %}
-</header>
+  <p class="ver">Citadel {{ version }}</p>
+</aside>
+<button class="nav-toggle icon-btn" type="button" aria-controls="side" aria-expanded="false" aria-label="{{ t('nav.menu') }}">{{ icon('menu') }}</button>
+{% else %}
+<div class="lang-switch">
+  {% for code, label in langs.items() %}
+  <a href="/lang/{{ code }}" {% if code == lang %}aria-current="true"{% endif %}>{{ code | upper }}</a>
+  {% endfor %}
+</div>
+{% endif %}
 <main>
 {% block content %}{% endblock %}
 </main>
-<footer>LVS Citadel {{ version }} · AGPL-3.0</footer>
-<script src="/static/confirm.js?v={{ version }}"></script>
+{% if not user %}<footer>LVS Citadel {{ version }} · AGPL-3.0</footer>{% endif %}
+
+<dialog id="confirm-dialog" class="dlg dlg-confirm" aria-labelledby="confirm-title">
+  <div class="dlg-box">
+    <div class="confirm-mark">{{ icon('alert') }}</div>
+    <h2 id="confirm-title" class="sr">{{ t('common.confirm') }}</h2>
+    <p class="confirm-text"></p>
+    <div class="dlg-actions">
+      <button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button>
+      <button type="button" class="confirm-ok primary" data-default="{{ t('common.confirm') }}">{{ t('common.confirm') }}</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="output-dialog" class="dlg dlg-wide dlg-viewer" aria-labelledby="viewer-title">
+  <div class="dlg-box">
+    <header class="dlg-head">
+      <div><h2 id="viewer-title" class="viewer-title"></h2><p class="viewer-meta muted small"></p></div>
+      <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+    </header>
+    <div class="viewer-bar">
+      <label class="search grow"><span class="sr">{{ t('common.search') }}</span>{{ icon('search') }}<input class="viewer-filter" type="search" placeholder="{{ t('viewer.filter') }}" autocomplete="off"></label>
+      <span class="viewer-count mono small muted"></span>
+      <button type="button" class="secondary small viewer-copy">{{ icon('file') }} <span class="when-idle">{{ t('viewer.copy') }}</span><span class="when-done">{{ t('viewer.copied') }}</span></button>
+      <button type="button" class="secondary small viewer-download">{{ icon('download') }} {{ t('viewer.download') }}</button>
+    </div>
+    <pre class="viewer-lines"></pre>
+  </div>
+</dialog>
+
+<script src="/static/dialog.js?v={{ asset_v }}"></script>
+<script src="/static/combo.js?v={{ asset_v }}"></script>
+<script src="/static/live.js?v={{ asset_v }}"></script>
+<script src="/static/ui.js?v={{ asset_v }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

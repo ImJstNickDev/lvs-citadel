@@ -1,12 +1,27 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ t('setup.title') }}{% endblock %}
 {% block body_class %}narrow{% endblock %}
 {% block content %}
 <section class="card">
+  <div class="brand-big"><span class="mark">LVS</span><span class="word">Citadel</span></div>
   <p class="step">{{ t('setup.step', n=2, total=2) }}</p>
   <h1>{{ t('setup.instance_title') }}</h1>
   {% include "_messages.html" %}
-  <form method="post" action="/setup/finish" class="stack">
+  <div class="seg full setup-seg" role="tablist" data-panes="setup">
+    <button type="button" role="tab" data-pane="new" aria-selected="{{ 'false' if pane == 'restore' else 'true' }}">{{ t('setup.new_instance') }}</button>
+    <button type="button" role="tab" data-pane="restore" aria-selected="{{ 'true' if pane == 'restore' else 'false' }}">{{ icon('archive') }} {{ t('setup.from_backup') }}</button>
+  </div>
+  <form method="post" action="/setup/restore" enctype="multipart/form-data" class="stack" data-pane-of="setup" data-pane-name="restore" data-busy {{ '' if pane == 'restore' else 'hidden' }}>
+    <p class="muted small">{{ t('setup.restore_help') }}</p>
+    <label class="drop">{{ icon('upload') }}<span data-drop-label>{{ t('backup.choose_file') }}</span><input type="file" name="file" accept=".lvsbak" required></label>
+    <label>{{ t('backup.passphrase') }}
+      <span class="pw"><input name="passphrase" type="password" autocomplete="off" required>
+        <button type="button" class="icon-btn" data-reveal aria-label="{{ t('settings.show_password') }}">{{ icon('eye') }}</button></span></label>
+    <p class="failsafe">{{ icon('shield') }}<span>{{ t('setup.restore_note') }}</span></p>
+    <button type="submit" class="primary"><span class="when-idle">{{ t('setup.restore_go') }}</span><span class="when-busy">{{ t('setup.restoring') }}</span></button>
+  </form>
+  <form method="post" action="/setup/finish" class="stack" data-pane-of="setup" data-pane-name="new" {{ 'hidden' if pane == 'restore' }}>
     <fieldset>
       <legend>{{ t('setup.instance') }}</legend>
       <label>{{ t('setup.instance_name') }}

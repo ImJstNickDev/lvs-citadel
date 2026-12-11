@@ -1,0 +1,27 @@
+{#- One tablet as a card. Context: i = {row, id, online, status, tags?}; pickable: a selection box (Tablets page). -#}
+{% from "_icons.html" import icon %}
+{% set r = i.row %}{% set s = i.status %}
+{% set tg = i.tags | default([]) %}
+{% if pickable %}<div class="tablet-pick" data-item data-number="{{ r.number }}" data-tags="{{ tg | map(attribute='id') | join(',') }}" data-online="{{ 1 if i.online else 0 }}">
+<button type="button" class="pick" data-pick aria-pressed="false" aria-label="{{ t('fleet.select', id=i.id) }}">{{ icon('check') }}</button>{% endif %}
+<a class="card tablet-card{{ ' revoked' if r.state == 'revoked' }}" href="/licenses/{{ r.number }}"{% if not pickable %} data-item{% endif %}>
+  <div class="top">
+    <span class="dot {{ 'danger' if r.state == 'revoked' else ('live' if i.online else '') }}"></span>
+    <span class="num">{{ i.id }}</span>
+    <span class="lbl">{{ r.label or '' }}</span>
+    {% if r.state == 'revoked' %}<span class="badge danger">{{ t('license.state_revoked') }}</span>
+    {% elif s.kiosk is defined and s.kiosk not in ('off', 'suspended') %}<span class="badge info">{{ t('license.kiosk') }}</span>{% endif %}
+    {% if s.maintenance_until %}<span class="badge warn" title="{{ t('license.maintenance') }}">{{ icon('wrench') }}</span>{% endif %}
+  </div>
+  {% if tg %}<div class="tag-row">{% for tag in tg %}<span class="tag c-{{ tag.color }}">{{ tag.name }}</span>{% endfor %}</div>{% endif %}
+  <div class="facts">
+    <div><div class="k">{{ t('device.battery') }}</div>
+      {% if s.battery is defined %}<div>{{ s.battery }}%{% if s.charging %} <span class="ok-text">⚡</span>{% endif %}</div>
+      <div class="meter {{ 'danger' if s.battery < 15 else ('warn' if s.battery < 35 else 'ok') }}"><span class="w-{{ ((s.battery / 5) | round | int) * 5 }}"></span></div>
+      {% else %}<div class="faint">—</div>{% endif %}</div>
+    <div><div class="k">{{ t('device.last_seen') }}</div><div>{{ r.last_seen | ago(t) }}</div></div>
+    <div><div class="k">{{ t('device.network') }}</div><div class="wrap">{{ s.network or '—' }}</div></div>
+    <div><div class="k">Sentinel</div><div class="mono">{{ s.sentinel or '—' }}</div></div>
+  </div>
+</a>
+{% if pickable %}</div>{% endif %}

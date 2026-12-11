@@ -10,6 +10,9 @@ LABEL org.opencontainers.image.title="LVS Citadel" \
       org.opencontainers.image.description="Self-hosted control panel for LVS tablets" \
       org.opencontainers.image.source="https://github.com/ImJstNickDev/lvs-citadel" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
+# e2fsprogs: debugfs and e2fsck for the image builds (worker)
+RUN apt-get update && apt-get install -y --no-install-recommends e2fsprogs \
+ && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=bind,from=build,source=/wheels,target=/wheels \
     pip install --no-cache-dir /wheels/*.whl \
  && groupadd -g 10001 citadel \

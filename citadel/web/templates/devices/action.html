@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% set state_icon = {'waiting': 'clock', 'done': 'check', 'failed': 'alert', 'expired': 'clock', 'skipped': 'x'} %}
+{% block title %}{{ t('fleet.kind_' ~ b.kind) }} · {{ t('nav.devices') }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow"><a href="/devices">{{ icon('back') }} {{ t('nav.devices') }}</a></p>
+    <h1>{{ t('fleet.kind_' ~ b.kind) }}</h1>
+    <p class="lede">{% if b.summary %}<span class="mono">{{ b.summary }}</span> · {% endif %}{{ t('fleet.sent_by', by=b.by or '—', at=b.at | ts) }}</p>
+  </div>
+</header>
+
+<section class="card batch" id="batch" data-state-url="/devices/actions/{{ b.id }}/state" data-finished="{{ 1 if b.finished == b.total else 0 }}"
+         data-t-progress="{{ t('fleet.progress', done='{done}', total='{total}') }}" data-t-online="{{ t('device.online') }}" data-t-offline="{{ t('device.offline') }}"
+         {% for k in ('waiting', 'done', 'failed', 'expired', 'skipped') %}data-t-{{ k }}="{{ t('fleet.state_' ~ k) }}" {% endfor %}
+         {% for k in ('not_activated', 'revoked') %}data-t-skip-{{ k | replace('_', '-') }}="{{ t('fleet.skip_' ~ k) }}" {% endfor %}>
+  <div class="batch-head">
+    <strong class="batch-big" data-b-progress>{{ t('fleet.progress', done=b.counts.done, total=b.total) }}</strong>
+    <span class="batch-live" data-b-live {% if b.finished == b.total %}hidden{% endif %}><span class="dot live"></span> {{ t('fleet.live') }}</span>
+  </div>
+  <div class="batch-bar big" data-b-bar>
+    {% for k in ('done', 'failed', 'expired', 'skipped', 'waiting') %}<span class="seg-{{ k }}" data-seg="{{ k }}" data-flex="{{ b.counts[k] }}"></span>{% endfor %}
+  </div>
+  <div class="batch-counts">
+    {% for k in ('done', 'waiting', 'failed', 'expired', 'skipped') %}
+    <span class="bc bc-{{ k }}" data-count="{{ k }}" {% if not b.counts[k] and k not in ('done', 'waiting') %}hidden{% endif %}><span class="sw"></span>{{ t('fleet.state_' ~ k) }} <strong>{{ b.counts[k] }}</strong></span>
+    {% endfor %}
+  </div>
+  <p class="muted small" data-b-note {% if not b.counts.waiting %}hidden{% endif %}>{{ icon('clock') }} {{ t('fleet.waiting_note') }}</p>
+
+  <ul class="batch-items">
+    {% for it in b['items'] %}
+    <li class="bi st-{{ it.state }}" data-n="{{ it.number }}">
+      <span class="bi-ico">{% for k, ic in state_icon.items() %}<span class="i-{{ k }}">{{ icon(ic) }}</span>{% endfor %}</span>
+      <a href="/licenses/{{ it.number }}" class="bi-id mono">{{ it.id }}</a>
+      <span class="bi-label">{{ it.label }}</span>
+      <span class="status small"><span class="dot {{ 'live' if it.online else '' }}" data-bi-dot></span><span data-bi-online>{{ t('device.online') if it.online else t('device.offline') }}</span></span>
+      <span class="bi-state" data-bi-state>{{ t('fleet.state_' ~ it.state) }}</span>
+      <span class="bi-detail muted small" data-bi-detail title="{{ it.detail }}">{% if it.state == 'skipped' %}{{ t('fleet.skip_' ~ it.detail) }}{% else %}{{ it.detail | truncate(80) }}{% endif %}</span>
+      <span class="bi-at faint small" data-bi-at="{{ it.at or '' }}" title="{{ it.at | ts if it.at else '' }}">{{ it.at | ts if it.at else '' }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/fleet.js?v={{ asset_v }}"></script>{% endblock %}

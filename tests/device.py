@@ -50,8 +50,9 @@ class Device:
             self.unlock_secret = base64.urlsafe_b64decode(p["unlock_secret"] + "==")
         return r
 
-    def checkin(self, status: dict | None = None, seq: int | None = None):
-        r, sent = self.post("/api/v1/checkin", {"status": status or {"battery": 80, "charging": True}}, seq=seq)
+    def checkin(self, status: dict | None = None, seq: int | None = None, extra: dict | None = None):
+        body = {"status": status or {"battery": 80, "charging": True}, **(extra or {})}
+        r, sent = self.post("/api/v1/checkin", body, seq=seq)
         if r.status_code == 200:
             p = self.open(r.json()["state"], "state")
             assert p["req"] == sent and p["seq"] >= self.state_seq

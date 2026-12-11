@@ -15,10 +15,11 @@ Issue licenses, build a ready-to-flash OS image for every device, and manage the
 </div>
 
 > [!WARNING]
-> **Alpha.** Release 0.2 issues licenses and activates tablets: printable license QR codes,
-> signed activation and check-ins from [LVS Sentinel](https://github.com/ImJstNickDev/lvs-sentinel),
-> live device status. Image builds, revocation and remote commands arrive in the next
-> milestones — see [Status](#status) and [docs/design.md](docs/design.md).
+> **Alpha.** Release 0.3 issues licenses, builds a flashable image for every tablet and
+> activates it: printable license QR codes, per-license OS images (`.lvsimg`) flashed with
+> [`lvs-installer`](installer/), signed activation and check-ins from
+> [LVS Sentinel](https://github.com/ImJstNickDev/lvs-sentinel), live device status. Revocation
+> and remote commands arrive in the next milestones — see [Status](#status).
 
 ## What it does
 
@@ -35,8 +36,16 @@ device-owner agent that checks in with Citadel.
 - **Cross-platform installer.** A single Go binary for Linux, Windows and macOS flashes the
   image over USB, online or fully offline from `.lvsimg` archives.
 - **Remote management.** Device status, settings, kiosk mode, maintenance mode (USB
-  debugging on demand), app install/update, screenshots, logs and remote shell —
+  debugging on demand), app install/update, screenshots, logs, stackshots (measurements
+  every 500 ms with screenshots and logs, analysed into a short list of findings), remote screen in the browser
+  (H.264, view only until control is turned on, nothing shown on the tablet), a file manager
+  for the tablet's storage (drag and drop of files and folders, previews, downloads as zip) and remote shell —
   without a heavy resident agent: devices poll adaptively, nothing listens on the tablet.
+- **Labels and actions on many tablets.** Coloured labels group tablets; filter by them,
+  select several and send the same action to all (message, restart, brightness, volume,
+  Wi-Fi, time zone, app install or removal, kiosk, maintenance). One confirmation shows how
+  many tablets it reaches; a page follows it tablet by tablet, and offline ones get it when
+  they reconnect.
 - **Signed everything.** Every command and license state is signed by the instance key
   with a monotonic sequence number. A hijacked domain cannot command your devices.
 
@@ -45,10 +54,9 @@ device-owner agent that checks in with Citadel.
 ```mermaid
 flowchart LR
     subgraph host[Docker host]
-        RP[Reverse proxy<br/>TLS] --> WEB[citadel web<br/>FastAPI + htmx]
+        RP[Reverse proxy<br/>TLS] --> WEB[citadel web<br/>UI + API + jobs]
         WEB --- DB[(SQLite)]
-        WEB --- W[citadel worker<br/>image builds]
-        W --- FS[(./data bind mounts)]
+        WEB --- FS[(./data bind mounts)]
     end
     T1[Tablet + LVS Sentinel] -- HTTPS polling --> RP
     PC[PC + lvs-installer] -- download .lvsimg --> RP
@@ -57,8 +65,7 @@ flowchart LR
 
 | Component | Role |
 |---|---|
-| `web` | Admin UI and device API. The only service reachable from outside the project network. |
-| `worker` | Builds per-license images (`debugfs`, `e2fsck`, sparse deltas). Internal network only. |
+| `web` | One process: admin UI, device API and, in a background thread, the jobs — per-license image builds (`debugfs`, `e2fsck`, sparse deltas) and the nightly backup. |
 | `installer/` | `lvs-installer`, the Go flashing tool. |
 
 ## Status
@@ -68,7 +75,7 @@ flowchart LR
 | M0 | Prototypes on the device (device owner, setup wizard step, delta images) | done |
 | M1 | Skeleton: Docker image, first-run wizard, Owner/Admin, TOTP, passkeys, audit log | 0.1 |
 | M2 | Licenses and QR codes, signed protocol ([docs/protocol.md](docs/protocol.md)), Sentinel activation and check-in, device status | **0.2** |
-| M3 | Per-license image builds, `.lvsimg`, `lvs-installer`; end-to-end on a fresh tablet | next |
+| M3 | Per-license image builds, `.lvsimg`, `lvs-installer`, device profile; end-to-end on a fresh tablet | **0.3** (fresh-install run in progress) |
 | M4–M8 | Revocation and unlock, kiosk and maintenance, apps, diagnostics, shell | planned |
 
 ## Deploy
@@ -80,33 +87,18 @@ It expects an existing reverse proxy (e.g. Nginx Proxy Manager) for TLS. Copy
 ```yaml
 services:
   web:
-    image: ghcr.io/imjstnickdev/lvs-citadel:0.2   # pin a release tag
+    image: ghcr.io/imjstnickdev/lvs-citadel:0.3   # pin a release tag
     command: ["web"]
     restart: unless-stopped
     env_file: .env
     volumes:
       - ./data:/data
-    networks: [internal, proxy]
+    networks: [proxy]
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
-
-  worker:
-    image: ghcr.io/imjstnickdev/lvs-citadel:0.2
-    command: ["worker"]
-    restart: unless-stopped
-    env_file: .env
-    volumes:
-      - ./data:/data
-    networks: [internal]
-    read_only: true
-    tmpfs: [/tmp]
-    security_opt: [no-new-privileges:true]
-    healthcheck:
-      disable: true
 
 networks:
-  internal: {}
   proxy:
     name: prod-frontend     # your reverse proxy's network
     external: true
@@ -114,10 +106,31 @@ networks:
 
 In the reverse proxy, point your domain at `http://web:8000` (WebSockets not needed).
 
-Data lives in **bind mounts** under `./data/` (database, instance keys, OS base images,
-app catalog, builds). The container starts as root only to fix the ownership of `./data`,
-then drops to an unprivileged user (`PUID`/`PGID`, default `10001`). Back up that folder
-and you have backed up the instance — `data/keys/` above all: tablets trust only that key.
+Data lives in **bind mounts** under `./data/`: `db/` (database), `keys/` (instance key), `os/`
+(OS releases), `apps/` (APK catalogue), `branding/` (wallpaper templates), `builds/`
+(`.lvsimg` archives), `backups/`. The container starts as root only to fix the ownership of
+`./data`, then drops to an unprivileged user (`PUID`/`PGID`, default `10001`).
+
+**Health.** `GET /healthz` answers `200` with `{"status": "ok", "checks": {...}}` when the
+database, the instance key, the background jobs and the free disk space are fine (`"low"`:
+under 5 GB free, still `200`), `503` when one of them fails. The image's Docker healthcheck
+uses it; point an outside monitor (Uptime Kuma, …) at it too. *Administration → Instance*
+shows the same checks with details.
+
+### Backups
+
+*Administration → Backup*: choose a passphrase (at least 12 characters, kept outside Citadel:
+it cannot be recovered) and Citadel makes an encrypted backup (AES-256-GCM, scrypt) every
+night around 03:00 server time into `data/backups/`, keeping the last 7 (3–30, or off). Each
+one is read back and checked after it is written; copy that folder off the server with your
+own tools. A backup holds the database, the instance key, the app catalogue, branding and
+screenshots; OS releases and built images are left out (re-import and rebuild them).
+
+Restore on a new server: start a fresh Citadel and choose *From a backup* in the first-run
+setup, or, with Citadel stopped, `docker compose run --rm web restore /data/backups/<file>`.
+The same instance key comes back, so tablets keep trusting the server with no action on
+them; they catch up at their next check-in. `citadel backup [--verify FILE]` works from the
+command line too (passphrase from `CITADEL_BACKUP_PASSPHRASE` or asked).
 
 ### First run
 
@@ -136,6 +149,31 @@ Its page shows the single-use activation QR code (and a printable sheet). Scan i
 tablet in the "LVS license" step of Android's setup; the tablet then checks in every
 5 minutes and appears under *Devices* with battery, storage, network and versions. To
 activate a license again (after a reset or on a replacement tablet), issue a new code.
+
+### Images and apps
+
+1. **OS release.** Put the release folder (partition images + `release.json`, see
+   [docs/protocol.md](docs/protocol.md#image-archives-lvsimg) and
+   [docs/design.md](docs/design.md#9-images-and-installer)) under `data/os/<release>/`. It
+   appears under *Images*; *Build base archive* makes `base-<release>.lvsimg`, the same for
+   every tablet.
+2. **Apps.** Upload APKs under *Apps*: LVS Sentinel (required) and any app to preinstall. The
+   newest version of each package is used.
+3. **Wallpapers** (optional). `data/branding/branding.json` with a Home and a lock-screen
+   template; Citadel adds the license number (format in `citadel/imaging/wallpaper.py`).
+4. **Device image.** On the license page choose the release and the apps, then *Build image*
+   (seconds). Download the `.lvsimg` and flash it with
+   [`lvs-installer`](installer/) together with the base archive.
+
+At the first boot Android's setup asks for the license QR code; when setup ends, Sentinel
+applies the release's device profile (settings, Home, wallpapers, apps, disabled packages).
+
+Upgrading from 0.3: the `worker` service is gone — image builds and backups run inside
+`web`. Remove `worker` (and the `internal` network) from your `compose.yaml`; if you leave it,
+it only logs that it is no longer needed and idles.
+
+Upgrading from 0.2: no action needed (a database migration adds the builds table). The
+worker now needs `debugfs` and `e2fsck`, included in the image.
 
 Upgrading from 0.1: the instance key changes from Ed25519 to ECDSA P-256 (Android 14
 cannot verify Ed25519). The new key is created at the first start of 0.2; no devices

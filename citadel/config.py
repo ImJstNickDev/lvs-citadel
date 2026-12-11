@@ -8,6 +8,7 @@ from pathlib import Path
 class Config:
     data_dir: Path
     port: int
+    host: str              # listen address (the container listens on all interfaces)
     public_url: str        # initial value; the instance setting wins once set
     trusted_proxies: str   # passed to uvicorn's forwarded_allow_ips
 
@@ -19,11 +20,28 @@ class Config:
     def keys_dir(self) -> Path:
         return self.data_dir / "keys"
 
+    @property
+    def os_dir(self) -> Path:          # OS releases: os/<release>/release.json + partition images
+        return self.data_dir / "os"
+
+    @property
+    def apps_dir(self) -> Path:        # APK catalogue: apps/<package>/<versionCode>.apk + .json
+        return self.data_dir / "apps"
+
+    @property
+    def branding_dir(self) -> Path:    # optional wallpaper templates: branding/branding.json
+        return self.data_dir / "branding"
+
+    @property
+    def builds_dir(self) -> Path:      # generated .lvsimg archives
+        return self.data_dir / "builds"
+
 
 def load() -> Config:
     return Config(
         data_dir=Path(os.environ.get("CITADEL_DATA", "/data")),
         port=int(os.environ.get("CITADEL_PORT", "8000")),
+        host=os.environ.get("CITADEL_HOST", "0.0.0.0"),
         public_url=os.environ.get("CITADEL_PUBLIC_URL", "").rstrip("/"),
         trusted_proxies=os.environ.get("CITADEL_TRUSTED_PROXIES", "*"),
     )

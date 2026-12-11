@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 
-from citadel import db
+from citadel import backup, db
 from citadel.i18n import LANGS
 from citadel.instance_keys import ensure_key
 from citadel.security import (MIN_PASSWORD, clear_failures, hash_password, new_token, normalize_setup_code,
@@ -64,6 +64,40 @@ async def setup_code(request: Request):
 def _valid_url(url: str) -> bool:
     u = urlsplit(url)
     return u.scheme in ("http", "https") and bool(u.netloc) and not u.path.strip("/") and not u.query
+
+
+@router.post("/setup/restore")
+async def setup_restore(request: Request):
+    """A new instance takes over an old one from its backup (no users yet, so nothing is lost;
+    the files that were there are kept in pre-restore-<time>/)."""
+    if _done(request):
+        return RedirectResponse("/", status_code=303)
+    if not _setup_token_ok(request):
+        return RedirectResponse("/setup", status_code=303)
+    from starlette.datastructures import UploadFile
+    from citadel.web.routes_admin import save_upload
+    data = await request.form()
+    upload = data.get("file")
+    cfg = request.app.state.cfg
+    if not isinstance(upload, UploadFile) or not upload.filename:
+        return deps.render(request, "setup/instance.html", status=400, error="backup.no_file", values={}, pane="restore")
+    tmp = await save_upload(cfg, upload)
+    try:
+        m = backup.restore(cfg, tmp, str(data.get("passphrase") or ""))
+    except backup.BackupError as e:
+        return deps.render(request, "setup/instance.html", status=400, error=str(e), values={}, pane="restore")
+    finally:
+        tmp.unlink(missing_ok=True)
+    # the request's own connection still points at the replaced database: write through a new one
+    c = db.connect(cfg.db_path)
+    try:
+        db.audit(c, "backup.restored", target=upload.filename, detail=f"setup; made {m.get('created')}",
+                 ip=deps.client_ip(request))
+    finally:
+        c.close()
+    response = RedirectResponse("/login?notice=backup.restored_login", status_code=303)
+    response.delete_cookie(SETUP_COOKIE, path="/setup")
+    return response
 
 
 @router.post("/setup/finish")

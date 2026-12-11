@@ -1,7 +1,13 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ t('admin.instance') }}{% endblock %}
 {% block content %}
-<h1>{{ t('nav.admin') }}</h1>
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ instance_name }}</p>
+    <h1>{{ t('nav.admin') }}</h1>
+  </div>
+</header>
 {% include "admin/_nav.html" %}
 {% include "_messages.html" %}
 <div class="grid two">
@@ -21,4 +27,51 @@
     <p class="mono small wrap">{{ key_fingerprint or '—' }}</p>
   </section>
 </div>
+
+{% set sc = service.checks %}{% set si = service.info %}
+<section class="card spaced" id="service">
+  <h2>{{ icon('pulse') }} {{ t('service.title') }}</h2>
+  <p class="muted small">{{ t('service.help') }} <code>/healthz</code></p>
+  <div class="usage svc">
+    <div><span class="label">{{ t('service.database') }}</span>
+      <strong class="svc-state"><span class="dot {{ 'ok' if sc.database == 'ok' else 'danger' }}"></span>{{ t('service.' ~ sc.database) }}</strong>
+      <span class="muted small">{{ (si.db_size / 1e6) | round(1) }} MB{% if si.database_error %} · {{ si.database_error }}{% endif %}</span></div>
+    <div><span class="label">{{ t('service.key') }}</span>
+      <strong class="svc-state"><span class="dot {{ 'ok' if sc.key == 'ok' else 'danger' }}"></span>{{ t('service.' ~ sc.key) }}</strong>
+      <span class="muted small">{{ t('service.key_sub') }}</span></div>
+    <div><span class="label">{{ t('service.worker') }}</span>
+      <strong class="svc-state"><span class="dot {{ 'live' if si.worker.building else 'ok' if sc.worker == 'ok' else 'danger' }}"></span>{{ t('service.building', id=si.worker.building) if si.worker.building else t('service.' ~ sc.worker) }}</strong>
+      <span class="muted small">{% if si.worker.building %}{{ t('service.build_since', at=si.worker.build_since | hm) }}{% elif si.worker.alive %}{{ t('service.worker_up', at=si.worker.started | ts) }}{% else %}{{ t('service.worker_down') }}{% endif %}</span></div>
+    <div><span class="label">{{ t('service.disk') }}</span>
+      <strong class="svc-state"><span class="dot {{ 'ok' if sc.disk == 'ok' else 'warn' if sc.disk == 'low' else 'danger' }}"></span>{{ si.disk.free | gb if si.disk else '—' }}</strong>
+      <span class="muted small">{{ t('service.disk_of', total=si.disk.total | gb) if si.disk }}{% if sc.disk != 'ok' %} · {{ t('service.disk_' ~ sc.disk) }}{% endif %}</span></div>
+  </div>
+</section>
+
+<section class="card spaced" id="retention">
+  <h2>{{ icon('storage') }} {{ t('retention.title') }}</h2>
+  <p class="muted small">{{ t('retention.help') }}</p>
+  <div class="usage mb">
+    <div><span class="label">{{ t('retention.screens') }}</span><strong>{{ usage.screens }}</strong><span class="muted small">{{ usage.screens_mb }} MB</span></div>
+    <div><span class="label">{{ t('retention.samples') }}</span><strong>{{ usage.samples }}</strong>{% if usage.samples_since %}<span class="muted small">{{ t('retention.since', day=usage.samples_since | day) }}</span>{% endif %}</div>
+    <div><span class="label">{{ t('retention.commands') }}</span><strong>{{ usage.commands }}</strong></div>
+    <div><span class="label">{{ t('retention.audit') }}</span><strong>{{ usage.audit }}</strong></div>
+    <div><span class="label">{{ t('retention.database') }}</span><strong>{{ usage.db_mb }} MB</strong></div>
+  </div>
+  <form method="post" action="/admin/instance/retention" class="grid three" data-confirm="{{ t('retention.confirm') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for field in ('screens_days', 'samples_days', 'commands_days', 'audit_days') %}
+    <label>{{ t('retention.' ~ field) }}
+      <select name="{{ field }}">
+        {% for d in retention_days %}<option value="{{ d }}" {% if retention[field] == d %}selected{% endif %}>{{ t('retention.forever') if d == 0 else t('retention.days', n=d) }}</option>{% endfor %}
+      </select></label>
+    {% endfor %}
+    <label>{{ t('retention.screens_mb') }}
+      <select name="screens_mb">
+        {% for m in retention_mb %}<option value="{{ m }}" {% if retention.screens_mb == m %}selected{% endif %}>{{ t('retention.no_limit') if m == 0 else (m ~ ' MB') }}</option>{% endfor %}
+      </select></label>
+    <div class="grow"><p class="muted small">{{ t('retention.keep_note') }}</p>
+      <button type="submit" class="primary">{{ t('common.save') }}</button></div>
+  </form>
+</section>
 {% endblock %}

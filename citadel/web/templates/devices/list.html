@@ -1,27 +1,277 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% macro csrf_field() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+{% macro secs(s) %}{{ t('command.timeout_never') if s >= 86400 else ((s // 60) ~ ' min' if s >= 60 else s ~ ' s') }}{% endmacro %}
+{% macro head(title, sub, ic, back=True) %}
+      <header class="dlg-head">
+        {% if back %}<button type="button" class="icon-btn" data-step-to="main" aria-label="{{ t('common.back') }}">{{ icon('back') }}</button>
+        {% else %}<span class="dlg-ico">{{ icon(ic) }}</span>{% endif %}
+        <div class="dlg-titles"><h2>{{ title }}</h2><p>{{ sub }}</p></div>
+        <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+      </header>
+{% endmacro %}
+{% macro foot(ic, label, danger=False) %}
+      <p class="dlg-note fleet-reach" data-reach></p>
+      <div class="dlg-actions">
+        <button type="button" class="secondary" data-step-to="main">{{ t('common.back') }}</button>
+        <button type="submit" class="{{ 'danger' if danger else 'primary' }}">{{ icon(ic) }} <span>{{ label }}</span></button>
+      </div>
+{% endmacro %}
+{% macro action_form(kind) %}<form method="post" action="/devices/action" class="dlg-step stack" data-step="{{ kind }}" data-fleet-form hidden>{{ csrf_field() }}<input type="hidden" name="kind" value="{{ kind }}">{% endmacro %}
 {% block title %}{{ t('nav.devices') }}{% endblock %}
 {% block content %}
-<h1>{{ t('nav.devices') }}</h1>
-<p class="muted">{{ t('device.summary', online=online_count, total=items | length) }}</p>
-<section class="card">
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ instance_name }}</p>
+    <h1>{{ t('nav.devices') }}</h1>
+    <p class="lede"><span class="status"><span class="dot {{ 'live' if online_count else '' }}"></span>{{ t('device.summary', online=online_count, total=items | length) }}</span></p>
+  </div>
   {% if items %}
-  <table class="table">
-    <thead><tr><th>{{ t('license.number') }}</th><th>{{ t('license.label') }}</th><th>{{ t('common.status') }}</th><th>{{ t('device.battery') }}</th><th>Sentinel</th><th>{{ t('device.last_seen') }}</th></tr></thead>
-    <tbody>
-    {% for i in items %}{% set row = i.row %}{% set online = i.online %}
-    <tr class="{{ 'danger' if row.state == 'revoked' }}">
-      <td class="mono"><a href="/licenses/{{ row.number }}">{{ i.id }}</a></td>
-      <td>{{ row.label or '—' }}</td>
-      <td>{% include "devices/_online.html" %}{% if row.state == 'revoked' %} {% include "licenses/_state.html" %}{% endif %}</td>
-      <td>{% if i.status.battery is defined %}{{ i.status.battery }}%{% if i.status.charging %} ⚡{% endif %}{% else %}—{% endif %}</td>
-      <td class="mono small">{{ i.status.sentinel or '—' }}</td>
-      <td class="nowrap">{{ row.last_seen | ts }}</td>
-    </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="muted">{{ t('device.none') }}</p>
+  <div class="actions filters flush">
+    <label class="search"><span class="sr">{{ t('log.search') }}</span>{{ icon('search') }}
+      <input data-fleet-search data-search placeholder="{{ t('device.filter') }}" autocomplete="off"></label>
+  </div>
   {% endif %}
+</header>
+
+{% include "_messages.html" %}
+
+{% if items %}
+<div class="fleet-bar">
+  <div class="tag-filter" role="group" aria-label="{{ t('tags.filter') }}">
+    <button type="button" class="tag-chip all active" data-tag-filter="">{{ t('tags.all') }} <span class="n">{{ items | length }}</span></button>
+    {% for tag in tags %}
+    <button type="button" class="tag-chip c-{{ tag.color }}" data-tag-filter="{{ tag.id }}" aria-pressed="false"><span class="sw"></span>{{ tag.name }} <span class="n">{{ tag.n }}</span></button>
+    {% endfor %}
+    <button type="button" class="tag-chip ghost" data-dialog="dlg-tags">{{ icon('settings') }} {{ t('tags.manage') }}</button>
+  </div>
+  <button type="button" class="secondary small" data-select-visible>{{ icon('select-all') }} <span data-sv-label data-all="{{ t('fleet.select_visible') }}" data-none="{{ t('fleet.select_none') }}">{{ t('fleet.select_visible') }}</span></button>
+</div>
+
+<div class="tablets fleet" id="tablets">{% set pickable = True %}{% for i in items %}{% include "devices/_card.html" %}{% endfor %}</div>
+<div class="empty" id="tablets-empty" hidden>{{ icon('search') }}<p>{{ t('device.no_match') }}</p></div>
+
+{% if batches %}
+<section class="card fleet-recent">
+  <h2>{{ icon('bolt') }} {{ t('fleet.recent') }}</h2>
+  <ul class="batch-list">
+    {% for b in batches %}
+    <li><a href="/devices/actions/{{ b.id }}">
+      <span class="batch-what"><strong>{{ t('fleet.kind_' ~ b.kind) }}</strong><span class="muted small">{{ b.summary }}</span></span>
+      <span class="batch-bar" title="{{ t('fleet.progress', done=b.counts.done, total=b.total) }}">
+        {% for k in ('done', 'failed', 'expired', 'skipped', 'waiting') %}{% if b.counts[k] %}<span class="seg-{{ k }}" data-flex="{{ b.counts[k] }}"></span>{% endif %}{% endfor %}</span>
+      <span class="muted small batch-count">{{ b.counts.done }}/{{ b.total }}</span>
+      <span class="faint small">{{ b.by or '' }} · {{ b.at | ago(t) }}</span>
+      {{ icon('next', 'go') }}</a></li>
+    {% endfor %}
+  </ul>
 </section>
+{% endif %}
+
+<div class="sel-bar" data-sel-bar aria-live="polite">
+  <span class="sel-n"><strong data-sel-n>0</strong> <span data-sel-text data-one="{{ t('fleet.selected_1') }}" data-many="{{ t('fleet.selected_n') }}"></span></span>
+  <span class="sel-off muted small" data-sel-offline data-tpl="{{ t('fleet.offline_n') }}"></span>
+  <span class="grow"></span>
+  <button type="button" class="secondary small" data-dialog="dlg-fleet-tags">{{ icon('tag') }} {{ t('tags.title') }}</button>
+  <button type="button" class="primary small" data-dialog="dlg-fleet">{{ icon('bolt') }} {{ t('fleet.action') }}</button>
+  <button type="button" class="icon-btn" data-sel-clear title="{{ t('fleet.clear') }} (Esc)" aria-label="{{ t('fleet.clear') }}">{{ icon('x') }}</button>
+</div>
+{% else %}
+<section class="card"><div class="empty">{{ icon('tablet') }}<p>{{ t('device.none') }}</p><p><a href="/licenses">{{ t('dashboard.create_license') }}</a></p></div></section>
+{% endif %}
+
+{# ------------------------------------------------------------------ action on the selection #}
+<dialog id="dlg-fleet" class="dlg" aria-label="{{ t('fleet.action') }}" data-reach-tpl="{{ t('fleet.reach') }}" data-reach-off-tpl="{{ t('fleet.reach_offline') }}">
+  <div class="dlg-box">
+    <div class="dlg-step" data-step="main">
+      {{ head(t('fleet.action'), '', 'bolt', back=False) }}
+      <div class="tiles tiles-3">
+        {% for k, ic in [('message', 'message'), ('reboot', 'restart'), ('shutdown', 'power'), ('brightness', 'sun'), ('volume', 'volume'),
+                         ('screen_timeout', 'clock'), ('timezone', 'globe'), ('wifi_add', 'wifi'), ('app_install', 'package'),
+                         ('app_uninstall', 'trash'), ('kiosk', 'kiosk'), ('maintenance', 'wrench')] %}
+        <button type="button" class="tile{{ ' danger' if k == 'shutdown' }}" data-step-to="{{ k }}"><span class="tile-ico">{{ icon(ic) }}</span><strong>{{ t('fleet.kind_' ~ k) }}</strong><small>{{ t('fleet.sub_' ~ k) }}</small></button>
+        {% endfor %}
+      </div>
+    </div>
+
+    {{ action_form('message') }}
+      {{ head(t('fleet.kind_message'), t('fleet.sub_message'), 'message') }}
+      <label>{{ t('action.message_text') }}<textarea name="text" rows="4" maxlength="500" required placeholder="{{ t('command.message_hint') }}"></textarea></label>
+      {{ foot('message', t('command.send')) }}
+    </form>
+
+    {{ action_form('reboot') }}
+      {{ head(t('fleet.kind_reboot'), t('fleet.sub_reboot'), 'restart') }}
+      <div class="note">{{ icon('alert') }}<span>{{ t('fleet.reboot_warn') }}</span></div>
+      {{ foot('restart', t('command.reboot')) }}
+    </form>
+
+    {{ action_form('shutdown') }}
+      {{ head(t('fleet.kind_shutdown'), t('fleet.sub_shutdown'), 'power') }}
+      <div class="note">{{ icon('alert') }}<span>{{ t('fleet.shutdown_warn') }}</span></div>
+      {{ foot('power', t('command.shutdown'), danger=True) }}
+    </form>
+
+    {% for k, ic, dflt in [('brightness', 'sun', 60), ('volume', 'volume', 50)] %}
+    {{ action_form(k) }}
+      {{ head(t('fleet.kind_' ~ k), t('fleet.sub_' ~ k), ic) }}
+      <div class="range-row big-range" data-unit="%"><input name="percent" type="range" min="0" max="100" value="{{ dflt }}" aria-label="{{ t('command.' ~ k) }}"><output>{{ dflt }}%</output></div>
+      {{ foot('check', t('command.apply')) }}
+    </form>
+    {% endfor %}
+
+    {{ action_form('screen_timeout') }}
+      {{ head(t('fleet.kind_screen_timeout'), t('fleet.sub_screen_timeout'), 'clock') }}
+      <div class="chips">{% for s in screen_timeouts %}<label class="chip"><input type="radio" name="seconds" value="{{ s }}" {{ 'checked' if s == 300 }}><span>{{ secs(s) }}</span></label>{% endfor %}</div>
+      {{ foot('check', t('command.apply')) }}
+    </form>
+
+    {{ action_form('timezone') }}
+      {{ head(t('fleet.kind_timezone'), t('fleet.sub_timezone'), 'globe') }}
+      <select name="tz" data-search aria-label="{{ t('command.timezone') }}">
+        {% for region, zones in timezones | groupby('region') %}<optgroup label="{{ region }}">
+          {% for z in zones %}<option value="{{ z.name }}" data-hint="{{ z.offset }}" data-label="{{ z.city }} · {{ z.offset }}" {{ 'selected' if z.name == 'Europe/Rome' }}>{{ z.city }}</option>{% endfor %}
+        </optgroup>{% endfor %}
+      </select>
+      {{ foot('check', t('command.apply')) }}
+    </form>
+
+    {{ action_form('wifi_add') }}
+      {{ head(t('fleet.kind_wifi_add'), t('fleet.sub_wifi_add'), 'wifi') }}
+      <label>{{ t('fleet.ssid') }}<input name="ssid" maxlength="32" required autocomplete="off"></label>
+      <label>{{ t('fleet.password') }}<input name="password" type="password" maxlength="63" minlength="8" autocomplete="new-password"></label>
+      <label class="check-row"><input type="checkbox" name="hidden" value="1"> <span>{{ t('fleet.hidden_net') }}</span></label>
+      {{ foot('wifi', t('fleet.send')) }}
+    </form>
+
+    {{ action_form('app_install') }}
+      {{ head(t('fleet.kind_app_install'), t('fleet.sub_app_install'), 'package') }}
+      {% if apps %}
+      <select name="ref" data-search aria-label="{{ t('fleet.kind_app_install') }}">
+        {% for a in apps %}<option value="{{ a.ref }}" data-hint="{{ a.version_name or a.version_code }}">{{ a.package }}</option>{% endfor %}
+      </select>
+      {{ foot('download', t('fleet.send')) }}
+      {% else %}<p class="muted">{{ t('fleet.no_apps') }}</p>{% endif %}
+    </form>
+
+    {{ action_form('app_uninstall') }}
+      {{ head(t('fleet.kind_app_uninstall'), t('fleet.sub_app_uninstall'), 'trash') }}
+      <label>{{ t('fleet.package') }}<input name="package" list="fleet-packages" maxlength="200" required class="mono" autocomplete="off" placeholder="com.example.app"></label>
+      <datalist id="fleet-packages">{% for a in apps %}<option value="{{ a.package }}">{% endfor %}</datalist>
+      {{ foot('trash', t('command.app_uninstall'), danger=True) }}
+    </form>
+
+    {{ action_form('kiosk') }}
+      {{ head(t('fleet.kind_kiosk'), t('fleet.sub_kiosk'), 'kiosk') }}
+      <div class="choices" role="radiogroup" aria-label="{{ t('license.kiosk_mode') }}">
+        {% for m in kiosk_modes %}
+        <label class="choice"><input type="radio" name="mode" value="{{ m }}" {{ 'checked' if m == 'off' }}>
+          <span class="choice-body"><strong>{{ t('license.kiosk_mode_' ~ m) }}</strong><small>{{ t('settings.kiosk_' ~ m ~ '_sub') }}</small></span></label>
+        {% endfor %}
+      </div>
+      <label>{{ t('license.kiosk_url') }}<input name="url" type="url" maxlength="2000" placeholder="https://" class="mono"></label>
+      {{ foot('kiosk', t('common.save')) }}
+    </form>
+
+    {{ action_form('maintenance') }}
+      {{ head(t('fleet.kind_maintenance'), t('fleet.sub_maintenance'), 'wrench') }}
+      <div class="field">
+        <span class="field-k">{{ t('license.maint_duration') }}</span>
+        <div class="chips">{% for m in maint_minutes %}<label class="chip"><input type="radio" name="minutes" value="{{ m }}" {{ 'checked' if loop.index == 2 }}><span>{{ t('license.maint_' ~ ('forever' if m < 0 else m ~ 'm')) }}</span></label>{% endfor %}
+          <label class="chip"><input type="radio" name="minutes" value="0"><span>{{ t('fleet.maint_end') }}</span></label></div>
+      </div>
+      <div class="switches">
+        <label class="switch-row"><span><strong>{{ t('license.maint_adb') }}</strong><small>{{ t('settings.adb_sub') }}</small></span><input type="checkbox" class="switch" name="adb" value="1"></label>
+        <label class="switch-row"><span><strong>{{ t('license.maint_adb_wifi') }}</strong><small>{{ t('settings.adb_wifi_sub') }}</small></span><input type="checkbox" class="switch" name="adb_wifi" value="1"></label>
+      </div>
+      {{ foot('wrench', t('fleet.send')) }}
+    </form>
+  </div>
+</dialog>
+
+{# ------------------------------------------------------------------ labels on the selection #}
+<dialog id="dlg-fleet-tags" class="dlg" aria-label="{{ t('tags.title') }}">
+  <div class="dlg-box">
+    <div class="dlg-step stack" data-step="main">
+      <header class="dlg-head">
+        <span class="dlg-ico">{{ icon('tag') }}</span>
+        <div class="dlg-titles"><h2>{{ t('tags.title') }}</h2><p data-tags-sub data-tpl="{{ t('tags.on_n') }}"></p></div>
+        <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+      </header>
+      <form method="post" action="/devices/tags" class="stack" data-fleet-tags>
+        {{ csrf_field() }}
+        {% if tags %}
+        <div class="tag-picks">
+          {% for tag in tags %}
+          <button type="button" class="tag-pick c-{{ tag.color }}" data-tag="{{ tag.id }}" data-state="none" aria-pressed="false">
+            <span class="box">{{ icon('check') }}<span class="dash"></span></span><span class="sw"></span><span class="nm">{{ tag.name }}</span><span class="hint muted tiny" data-hint></span></button>
+          {% endfor %}
+        </div>
+        <p class="muted small">{{ t('tags.pick_help') }}</p>
+        {% else %}<p class="muted">{{ t('tags.none_yet') }}</p>{% endif %}
+        <div class="dlg-actions">
+          <button type="button" class="ghost" data-step-to="new">{{ icon('plus') }} {{ t('tags.new') }}</button>
+          <span class="grow"></span>
+          <button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button>
+          {% if tags %}<button type="submit" class="primary">{{ t('common.save') }}</button>{% endif %}
+        </div>
+      </form>
+    </div>
+    <form method="post" action="/tags" class="dlg-step stack" data-step="new" data-tag-new hidden>
+      {{ csrf_field() }}<input type="hidden" name="next" value="/devices"><input type="hidden" name="apply" value="">
+      <header class="dlg-head">
+        <button type="button" class="icon-btn" data-step-to="main" aria-label="{{ t('common.back') }}">{{ icon('back') }}</button>
+        <div class="dlg-titles"><h2>{{ t('tags.new') }}</h2><p data-new-sub data-tpl="{{ t('tags.new_on_n') }}"></p></div>
+        <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+      </header>
+      {% set new_color = colors[(tags | length) % (colors | length)] %}
+      <div class="tag-preview"><span class="tag c-{{ new_color }}" data-tag-preview data-empty="{{ t('tags.example') }}">{{ t('tags.example') }}</span></div>
+      <label>{{ t('tags.name') }}<input name="name" maxlength="40" required autocomplete="off" placeholder="{{ t('tags.example') }}" data-tag-name></label>
+      <div class="swatches" role="radiogroup" aria-label="{{ t('tags.color') }}">
+        {% for col in colors %}<label class="swatch c-{{ col }}" title="{{ t('tags.color_' ~ col) }}"><input type="radio" name="color" value="{{ col }}" {{ 'checked' if col == new_color }} aria-label="{{ t('tags.color_' ~ col) }}"><span></span></label>{% endfor %}
+      </div>
+      <div class="dlg-actions"><button type="button" class="secondary" data-step-to="main">{{ t('common.back') }}</button><button type="submit" class="primary">{{ icon('plus') }} {{ t('tags.create') }}</button></div>
+    </form>
+  </div>
+</dialog>
+
+{# ------------------------------------------------------------------ managing labels #}
+<dialog id="dlg-tags" class="dlg" aria-label="{{ t('tags.manage') }}">
+  <div class="dlg-box">
+    <header class="dlg-head">
+      <span class="dlg-ico">{{ icon('tag') }}</span>
+      <div class="dlg-titles"><h2>{{ t('tags.manage') }}</h2><p>{{ t('tags.manage_sub') }}</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+    </header>
+    {% if tags %}
+    <ul class="tag-admin">
+      {% for tag in tags %}
+      <li>
+        <form method="post" action="/tags/{{ tag.id }}" class="tag-edit">
+          {{ csrf_field() }}
+          <div class="swatches small" role="radiogroup" aria-label="{{ t('tags.color') }}">
+            {% for col in colors %}<label class="swatch c-{{ col }}" title="{{ t('tags.color_' ~ col) }}"><input type="radio" name="color" value="{{ col }}" {{ 'checked' if col == tag.color }} aria-label="{{ t('tags.color_' ~ col) }}"><span></span></label>{% endfor %}
+          </div>
+          <input name="name" value="{{ tag.name }}" maxlength="40" required aria-label="{{ t('tags.name') }}">
+          <span class="muted tiny">{{ t('tags.used_n', n=tag.n) }}</span>
+          <button type="submit" class="secondary small">{{ t('common.save') }}</button>
+        </form>
+        <form method="post" action="/tags/{{ tag.id }}/delete" data-confirm="{{ t('tags.confirm_delete', name=tag.name) }}" data-confirm-ok="{{ t('tags.delete') }}" data-danger>
+          {{ csrf_field() }}<button type="submit" class="icon-btn" title="{{ t('tags.delete') }}" aria-label="{{ t('tags.delete') }}">{{ icon('trash') }}</button></form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">{{ t('tags.none_yet') }}</p>{% endif %}
+    <form method="post" action="/tags" class="tag-edit new">
+      {{ csrf_field() }}<input type="hidden" name="next" value="/devices">
+      <div class="swatches small" role="radiogroup" aria-label="{{ t('tags.color') }}">
+        {% for col in colors %}<label class="swatch c-{{ col }}" title="{{ t('tags.color_' ~ col) }}"><input type="radio" name="color" value="{{ col }}" {{ 'checked' if loop.first }} aria-label="{{ t('tags.color_' ~ col) }}"><span></span></label>{% endfor %}
+      </div>
+      <input name="name" maxlength="40" required placeholder="{{ t('tags.new') }}" aria-label="{{ t('tags.name') }}">
+      <span></span>
+      <button type="submit" class="primary small">{{ icon('plus') }} {{ t('tags.create') }}</button>
+    </form>
+  </div>
+</dialog>
 {% endblock %}
+{% block scripts %}<script src="/static/fleet.js?v={{ asset_v }}"></script>{% endblock %}

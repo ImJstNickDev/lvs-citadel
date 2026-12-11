@@ -1,6 +1,7 @@
 """Device protocol helpers: encodings, license QR codes, request signatures. See docs/protocol.md."""
 import base64
 import hashlib
+import hmac
 import re
 import secrets
 
@@ -48,6 +49,14 @@ def format_secret(secret: str) -> str:
 
 def normalize_secret(text: str) -> str:
     return "".join(c for c in text.upper() if c.isalnum())
+
+
+def unlock_code(unlock_secret: bytes, license: str, seq: int) -> str:
+    """Offline unlock code for the state `seq`: 12 characters (60 bits) of an HMAC with the
+    device's unlock secret. Sentinel computes the same and accepts it once (seq only grows)."""
+    mac = hmac.new(unlock_secret, f"LVS-unlock:{license}:{seq}".encode(), hashlib.sha256).digest()
+    bits = int.from_bytes(mac[:8], "big") >> 4                     # 60 bits
+    return "".join(SECRET_ALPHABET[(bits >> (5 * i)) & 31] for i in reversed(range(12)))
 
 
 def signing_string(method: str, path: str, license: str, seq: int, body: bytes) -> bytes:

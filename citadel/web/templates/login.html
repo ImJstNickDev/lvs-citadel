@@ -3,6 +3,7 @@
 {% block body_class %}narrow{% endblock %}
 {% block content %}
 <section class="card">
+  <div class="brand-big"><span class="mark">LVS</span><span class="word">Citadel</span></div>
   <h1>{{ t('login.title') }}</h1>
   {% include "_messages.html" %}
   <form method="post" action="/login" class="stack">
@@ -21,4 +22,4 @@
   <p id="passkey-status" class="msg err" hidden></p>
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/passkeys.js?v={{ version }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/passkeys.js?v={{ asset_v }}"></script>{% endblock %}

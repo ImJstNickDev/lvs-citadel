@@ -2,15 +2,15 @@
 from fastapi import APIRouter, Request
 from urllib.parse import urlsplit
 
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 
-from citadel import db, licenses
+from citadel import db, licenses, live, logs
+from citadel.protocol import license_id
 from citadel.i18n import LANGS
 from citadel.instance_keys import fingerprint
-from citadel.web import deps
+from citadel.web import deps, health
 
 router = APIRouter()
-AUDIT_PAGE = 100
 
 
 @router.get("/")
@@ -18,30 +18,42 @@ async def dashboard(request: Request):
     deps.user(request)
     c = deps.conn(request)
     every = licenses.interval(c)
-    rows = c.execute("SELECT * FROM licenses").fetchall()
+    rows = c.execute("SELECT * FROM licenses ORDER BY number").fetchall()
     activated = [r for r in rows if r["activated_at"]]
+    tablets = [{"row": r, "id": license_id(r["number"]), "online": licenses.is_online(r, every),
+                "status": licenses.status(r)} for r in activated]
+    # what needs a look first: revoked, offline, low battery; then the most recently seen
+    tablets = sorted(tablets, key=lambda i: (0 if i["row"]["state"] == "revoked" else 1 if not i["online"] else 2,
+                                             -(i["row"]["last_seen"] or 0)))
+    # sign-ins would flood it: they stay in the log (category "access")
+    entries = [e for e in logs.grouped(logs.entries(c, logs.Filters(), limit=40)[0]) if e["category"] != "access"][:10]
+    builds = c.execute("SELECT state, COUNT(*) FROM builds GROUP BY state").fetchall()
     return deps.render(request, "dashboard.html",
                        devices_total=len(activated),
-                       devices_online=sum(1 for r in activated if licenses.is_online(r, every)),
+                       devices_online=sum(1 for i in tablets if i["online"]),
+                       tablets=tablets[:8],
                        licenses_total=len(rows),
                        licenses_pending=sum(1 for r in rows if not r["activated_at"]),
+                       licenses_revoked=sum(1 for r in rows if r["state"] == "revoked"),
+                       commands_pending=c.execute("SELECT COUNT(*) FROM commands WHERE state = 'pending'").fetchone()[0],
+                       builds={r[0]: r[1] for r in builds},
                        users_count=c.execute("SELECT COUNT(*) FROM users").fetchone()[0],
                        public_url=db.get_setting(c, "public_url"),
                        key_fingerprint=fingerprint(request.app.state.cfg.keys_dir),
-                       recent=c.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 8").fetchall())
+                       live_count=live.count(), entries=entries)
 
 
+@router.get("/logs")
 @router.get("/audit")
-async def audit(request: Request):
+async def log_page(request: Request):
+    """The aggregated log: activity and commands, with filters."""
     deps.user(request)
-    before = request.query_params.get("before")
     c = deps.conn(request)
-    if before and before.isdigit():
-        rows = c.execute("SELECT * FROM audit WHERE id < ? ORDER BY id DESC LIMIT ?", (int(before), AUDIT_PAGE)).fetchall()
-    else:
-        rows = c.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (AUDIT_PAGE,)).fetchall()
-    older = rows[-1]["id"] if len(rows) == AUDIT_PAGE else None
-    return deps.render(request, "audit.html", rows=rows, older=older)
+    f = logs.Filters.parse(request.query_params)
+    entries, older = logs.entries(c, f)
+    entries = logs.grouped(entries)
+    return deps.render(request, "logs.html", entries=entries, older=older, f=f,
+                       categories=logs.CATEGORIES, users=logs.users(c))
 
 
 @router.get("/lang/{code}")
@@ -60,5 +72,6 @@ async def set_language(request: Request, code: str):
 
 @router.get("/healthz")
 async def healthz(request: Request):
-    deps.conn(request).execute("SELECT 1")
-    return PlainTextResponse("ok")
+    """For Docker's healthcheck and outside monitors: 200 when Citadel works, 503 when it does
+    not. Says which part is wrong, nothing more (no versions, paths or numbers: it is public)."""
+    return health.response(request.app)

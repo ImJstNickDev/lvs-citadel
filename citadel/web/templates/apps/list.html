@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{{ t('nav.apps') }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ instance_name }}</p>
+    <h1>{{ t('nav.apps') }}</h1>
+    <p class="lede">{{ t('app.help') }}</p>
+  </div>
+  <form method="post" action="/apps" enctype="multipart/form-data" class="row upload">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="file" name="apk" accept=".apk,application/vnd.android.package-archive" required aria-label="{{ t('app.add') }}">
+    <button type="submit" class="primary small">{{ t('app.upload') }}</button>
+  </form>
+</header>
+{% include "_messages.html" %}
+<section class="card">
+  <h2>{{ t('app.catalogue') }}</h2>
+  {% if apps %}
+  {% set groups = apps | groupby('package') %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>{{ t('app.package') }}</th><th>{{ t('app.version') }}</th><th>{{ t('app.size') }}</th><th>{{ t('common.created') }}</th><th></th></tr></thead>
+    {% for pkg, versions in groups %}
+    {% set vs = versions | sort(attribute='version_code', reverse=true) %}
+    <tbody class="app-group">
+    {% for a in vs %}
+    <tr class="{{ 'older' if not loop.first }}">
+      <td>{% if loop.first %}<span class="mono">{{ a.package }}</span>{% if a.package == sentinel %} <span class="badge ok">{{ t('app.required') }}</span>{% endif %}
+        {% if vs | length > 1 %}<br><button type="button" class="link small" data-older>{{ t('app.older_version_one') if vs | length == 2 else t('app.older_versions', n=vs | length - 1) }}</button>{% endif %}{% endif %}</td>
+      <td>{{ a.version_name or '—' }} <span class="muted small">({{ a.version_code }})</span>{% if loop.first %} <span class="badge">{{ t('app.latest') }}</span>{% endif %}</td>
+      <td class="nowrap">{{ a.bytes | size }}</td>
+      <td class="nowrap small" title="SHA-256 {{ a.sha256 }}">{{ a.added | ts }}{% if a.added_by %} <span class="muted">· {{ a.added_by }}</span>{% endif %}</td>
+      <td class="actions">
+        <form method="post" action="/apps/{{ a.package }}/{{ a.version_code }}/delete" class="inline" data-confirm="{{ t('app.confirm_remove') }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="link">{{ t('common.delete') }}</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table></div>
+  {% else %}
+  <p class="muted">{{ t('app.none') }}</p>
+  {% endif %}
+</section>
+{% endblock %}

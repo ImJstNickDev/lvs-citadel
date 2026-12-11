@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('nav.images') }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ instance_name }}</p>
+    <h1>{{ t('nav.images') }}</h1>
+    <p class="lede">{{ t('image.releases_help') }}</p>
+  </div>
+</header>
+{% include "_messages.html" %}
+
+<nav class="tabs" data-tabs aria-label="{{ t('nav.images') }}">
+  <a href="#builds" data-tab="builds">{{ icon('download') }} {{ t('image.recent') }}{% if recent %} <span class="count">{{ recent | length }}</span>{% endif %}</a>
+  <a href="#releases" data-tab="releases">{{ icon('layers') }} {{ t('image.releases') }}{% if releases %} <span class="count">{{ releases | length }}</span>{% endif %}</a>
+  <a href="#branding" data-tab="branding">{{ icon('eye') }} {{ t('image.branding') }}</a>
+</nav>
+
+<section class="tabpanel" data-panel="builds">
+  <section class="card">
+    {% if recent %}
+    <div class="table-wrap">{% set builds = recent %}{% set show_license = true %}{% include "images/_builds.html" %}</div>
+    {% else %}
+    <div class="empty">{{ icon('layers') }}<p>{{ t('image.no_builds') }}</p></div>
+    {% endif %}
+  </section>
+</section>
+
+<section class="tabpanel" data-panel="releases">
+  <section class="card">
+    {% if releases %}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>{{ t('image.release') }}</th><th>{{ t('image.device') }}</th><th>{{ t('image.partitions') }}</th><th>{{ t('image.base_archive') }}</th><th></th></tr></thead>
+      <tbody>
+      {% for r in releases %}{% set base = bases[r.name][0] if bases[r.name] else None %}
+      <tr>
+        <td><strong class="mono">{{ r.name }}</strong>{% if r.notes %}<br><span class="muted small">{{ r.notes }}</span>{% endif %}</td>
+        <td>{{ r.device or '—' }}{% if r.product %} <span class="mono small muted">{{ r.product }}</span>{% endif %}</td>
+        <td class="mono small">{% if r.problem %}<span class="danger-text">{{ r.problem }}</span>{% else %}{% for p in r.partitions %}{{ p.name }}{% if not loop.last %} · {% endif %}{% endfor %}{% endif %}</td>
+        <td>{% if base %}{% set b = base %}{% include "_build_state.html" %}{% if b.row.state == 'done' %} <a href="/builds/{{ b.row.id }}/download" class="mono small">{{ b.name }}</a> <span class="muted small">{{ b.row.bytes | size }}</span>{% elif b.row.error %} <span class="small danger-text">{{ b.row.error }}</span>{% endif %}{% else %}—{% endif %}</td>
+        <td class="actions">{% if not r.problem %}
+          <form method="post" action="/images/{{ r.name }}/base" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="secondary small">{{ t('image.build_base') }}</button>
+          </form>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <div class="empty">{{ icon('layers') }}<p>{{ t('image.no_releases') }}</p></div>
+    {% endif %}
+  </section>
+</section>
+
+<section class="tabpanel" data-panel="branding">
+  <section class="card">
+    {% if branding %}
+    <p class="muted">{{ t('image.branding_help') }}</p>
+    <div class="previews">
+      {% for kind in ['home', 'lock'] if kind in branding %}
+      <figure><img src="/branding/{{ kind }}.png?license=1" alt="{{ t('image.wallpaper_' ~ kind) }}" width="1280" height="800" loading="lazy"><figcaption class="muted small">{{ t('image.wallpaper_' ~ kind) }} · 0001</figcaption></figure>
+      {% endfor %}
+    </div>
+    {% elif branding_error %}
+    <p class="danger-text">{{ branding_error }}</p>
+    {% else %}
+    <div class="empty">{{ icon('eye') }}<p>{{ t('image.no_branding') }}</p></div>
+    {% endif %}
+  </section>
+</section>
+{% endblock %}

@@ -13,7 +13,7 @@ PASSWORD = "correct horse battery"
 
 @pytest.fixture
 def cfg(tmp_path):
-    return Config(data_dir=tmp_path, port=8000, public_url="", trusted_proxies="*")
+    return Config(data_dir=tmp_path, port=8000, host="127.0.0.1", public_url="", trusted_proxies="*")
 
 
 @pytest.fixture

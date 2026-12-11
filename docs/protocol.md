@@ -2,7 +2,7 @@
 
 How LVS Sentinel and LVS Citadel talk. HTTPS + JSON under `/api/v1/`. The tablet always
 initiates; nothing listens on it. Status: implemented in Citadel 0.2 (activation,
-check-in, signed state). Commands arrive with later milestones.
+check-in, signed state, commands).
 
 ## Keys
 
@@ -97,7 +97,8 @@ The device key replaces any previous one: a re-activated license locks out the o
 ```json
 {"status": {"battery": 87, "charging": true, "uptime": 5400, "storage_free": 0, "storage_total": 0,
             "network": "wifi", "sentinel": "0.1.0", "sentinel_code": 1, "build": "…", "android": "14",
-            "device_owner": true, "setup_complete": true, "state_seq": 1}}
+            "device_owner": true, "setup_complete": true, "state_seq": 1,
+            "maintenance_until": 0, "maintenance_id": 0, "pin_set": true}}
 ```
 
 Unknown fields and wrong types are dropped. `200` → `{"state": <envelope>}` with payload
@@ -107,6 +108,220 @@ Unknown fields and wrong types are dropped. `200` → `{"state": <envelope>}` wi
 The tablet accepts the state only if `license` and `instance` match its own, `req` equals
 the counter it sent and `seq` is not lower than the last state it accepted. `interval` is
 the delay before the next check-in, in seconds.
+
+### Revocation and offline unlock
+
+Revoking or unlocking a license raises its state `seq`. A tablet that receives `"state":
+"revoked"` locks itself until it receives an `"active"` state with a higher `seq`. That state
+comes with a check-in, or offline in one of two ways:
+- **Unlock QR code**: `LVSU1:<p>.<s>`, an envelope with payload `{"t": "unlock", "license",
+  "instance", "state": "active", "seq", "issued"}`. It is accepted only if `seq` is higher than
+  the tablet's last state.
+- **Unlock code**: 12 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, the top 60 bits of
+  `HMAC-SHA256(unlock_secret, "LVS-unlock:<license>:<seq>")`, 5 bits per character. The
+  tablet tries the next 50 `seq` values, and after 5 wrong codes waits from 30 s to 1 h.
+
+Both work once: the tablet's `seq` moves on, and the next revocation raises it again.
+
+### Technician PIN and maintenance (in activation and state payloads)
+
+Both payloads may carry:
+- `"pin": {"salt", "hash", "iter"}` (base64url): PBKDF2-HMAC-SHA256 of the technician PIN
+  (6–12 digits), 32 bytes. Citadel and the tablet keep only this hash. Without `pin` the
+  tablet has no PIN, and maintenance can only start from Citadel.
+- `"maintenance": {"id", "minutes", "adb"}`: the last maintenance request. The tablet acts on
+  each `id` once. `minutes` > 0 starts maintenance for that long from receipt, -1 without a
+  limit, and 0 ends it. `adb` also switches on USB debugging. At activation the tablet only
+  records the `id`, so requests made for an earlier activation are not replayed.
+
+The tablet reports `maintenance_until` (seconds since the epoch, -1 without a limit, 0 off),
+the last `maintenance_id` it acted on and `pin_set`. After a change it checks in again
+within seconds.
+
+### Commands (in every state payload)
+
+`"commands": [{"id", "type", "args"}]`: the commands the tablet has not reported on yet,
+oldest first. Ids grow; the tablet runs each id once, in order, and sends the results with
+its next check-in, next to `status`: `"results": [{"id", "ok", "error"?}]`. A command is
+sent until its result arrives, and expires after 7 days. After a Wi-Fi command has run,
+Citadel keeps no password.
+
+| `type` | `args` | On the tablet |
+|---|---|---|
+| `reboot`, `shutdown` | — | after the result has reached Citadel |
+| `message` | `text` (≤ 500) | full screen until "OK" (also over the kiosk) |
+| `brightness`, `volume` | `percent` 0–100 | manual brightness; media, ring, notification and alarm volume |
+| `screen_timeout` | `seconds` (15…1800) | |
+| `timezone` | `tz` (IANA) | turns automatic time zone off |
+| `wifi_add` | `ssid`, `password` (empty: open, else WPA2), `hidden` | adds or updates the saved network |
+| `wifi_remove` | `ssid` | removes it (WPA2, WPA3 or open), ok also if absent |
+| `bt_name` | `name` | Bluetooth and device name |
+| `citadel_url` | `url` (HTTPS, no path) | the next check-in goes there; kept only if Citadel answers with a valid state, otherwise the command fails |
+| `shell` | `cmd` (≤ 2000 bytes), `timeout` 1–120 s | `sh -c` as Sentinel's own user (Owner only); the result adds `output` (≤ 16 KB), `truncated`, `exit` |
+| `logcat` | `lines` (100, 300, 1000, 3000), `level` (`V`…`F`), `filter` (regex, optional), `full` (Owner only) | `logcat -d -t lines *:level [-e filter]`, no shell; `output` ≤ 64 KB. Without `full` Android shows Sentinel only its own lines; with `full` Sentinel asks the LVS Logs app (system user, `content://org.lvs.logs`, method `logcat`), which answers only to Sentinel's certificate |
+| `screenshot` | — | the JPEG goes on the live channel (below) before the result; fails without a live connection |
+| `stackshot` | `level` (`quick` 15 s, `standard` 60 s, `deep` 300 s), `full` (Owner only) | measures every 500 ms (battery, current, thermal status, CPU per core and temperatures from the HALs, memory, traffic, Wi-Fi, screen, foreground app; `/proc` through LVS Logs where SELinux allows), screenshots along the way, then the logs of the window: with `full` the system log, events, dropbox and a dumpsys allowlist through LVS Logs (`stack_sample`, `stack_dump`), otherwise Sentinel's own log. The zip goes on the live channel (below); the result comes after it. One at a time; fails without a live connection |
+
+App commands (M6), all with `package`:
+
+| `type` | other `args` | On the tablet |
+|---|---|---|
+| `app_install` | `version_code`, `version_name`, `sha256`, `size`, `url` | downloads `url` (relative to the tablet's Citadel address), checks size and SHA-256, installs or updates without asking; for Sentinel itself the result comes after its restart |
+| `app_uninstall` | — | refused for Sentinel; fails if uninstalling is blocked |
+| `app_enable`, `app_disable` | — | not for Sentinel |
+| `app_open`, `app_stop` | — | opens its main screen; force-stops it (not Sentinel) |
+| `app_permission` | `permission`, `state` (`grant`, `deny`, `default`) | runtime permissions; sensor permissions (location, camera, microphone) can only be denied or reset |
+| `app_block_uninstall`, `app_allow_uninstall` | — | |
+
+Installing and uninstalling lift the tablet's install restrictions only for the time of the
+operation.
+
+`GET /api/v1/apps/<license>/<package>/<version_code>.apk?t=<token>` serves a catalogue APK.
+The token is `base64url(HMAC-SHA256(unlock_secret, "LVS-apk:<license>:<package>:<version_code>"))`,
+so the URL works only for that license, package and version; wrong tokens count as failed
+attempts (throttled like activation).
+
+Inventory: when its app list changes, the tablet adds `"apps"` to the check-in body, next to
+`status`: `[{"p": package, "v": version code, "n": version name, "l": label, "e": enabled,
+"s": part of the image, "b": uninstall blocked}]` (apps with a launcher entry, every app not
+in the image, and Sentinel; at most 400).
+
+The status also carries `ip` (Wi-Fi IPv4) and, during maintenance with wireless debugging,
+`adb_wifi` (`ip:port` for `adb connect`). The maintenance request carries `adb_wifi` too.
+
+### Kiosk (in every state payload)
+
+`"kiosk": {"mode", "url", "restart"}`:
+- `mode` is `off`, `shortcut` (WebView Kiosk set up, opened from the drawer or the "LVS
+  Kiosk" tile) or `fixed` (WebView Kiosk is the Home app, in lock task);
+- `url` is the page;
+- `restart` is a counter: each new value reopens the kiosk once.
+
+Maintenance suspends a fixed kiosk and the revocation lock overrides it. The tablet reports
+`kiosk` (`off`, `shortcut`, `fixed` or `suspended`) and the last `kiosk_restart` it acted on.
+
+## Live channel (`/api/v1/live`, M7)
+
+A WebSocket the tablet keeps open (Sentinel runs a foreground service for it). Everything
+that changes the tablet still comes in the signed state; the channel only says *when*.
+
+1. Citadel sends `{"t": "hello", "v": 1, "nonce": b64u(32 bytes), "heartbeat": 10}`.
+2. The tablet answers `{"t": "auth", "license": "NNNN", "sig": b64u(DER ECDSA-SHA256)}` over
+   `"LVS1-live\n<license>\n<b64u nonce>"` with the device key; Citadel replies `{"t": "ok"}`
+   or closes (4401; failures are throttled per IP like activation).
+3. Tablet → Citadel: `{"t": "hb"}` every 10 s; `{"t": "status", "status": {…}}` (same fields
+   as the check-in) every few seconds in live mode or while Sentinel is in the foreground;
+   `{"t": "screenshot", "id", "data": base64 JPEG}` (≤ 3 MB, only for a pending screenshot
+   command of that license); `{"t": "stackshot_state", "id", "phase": "measuring"|"collecting"|"sending", "seconds"}`
+   (progress, for the page); `{"t": "stackshot", "id", "n", "last", "data": base64}` (the zip in
+   ≤ 512 KB chunks, in order; the last also has `size` and `sha256`; ≤ 96 MB, only for a pending
+   stackshot command of that license); `shell_*` messages (below). No message for 35 s: dropped.
+   `{"t": "screen_error", "sid", "msg"}` (a remote screen session could not start or ended);
+   `{"t": "files_error", "sid", "msg"}` (the same for the file manager).
+4. Citadel → tablet: `{"t": "sync"}` (check in now: something changed for you);
+   `{"t": "screen_open", "sid", "auth", "bitrate", "max"}`, `{"t": "screen_close", "sid"}` (remote screen, below);
+   `{"t": "files_open", "sid", "auth"}`, `{"t": "files_close", "sid"}` (file manager, below);
+   `{"t": "live", "for": s, "every": s}` (someone is looking at your page: send `status`
+   every `every` seconds for `for` seconds); `{"t": "close"}` (a newer connection replaced
+   this one).
+
+After a check-in that ran commands the tablet checks in again at once (up to 3 times), so
+results reach Citadel in about a second.
+
+### Remote screen (Owner and Admin)
+
+The browser opens `/licenses/<n>/screen/ws` (WebSocket, same origin, session; `?q=low|mid|high`
+for 1, 3 or 6 Mbit/s). One session per tablet; a second viewer is told who is watching.
+Citadel sends `screen_open` on the live channel with an authorization signed by the instance
+key (`{"t": "screen", "license", "instance", "sid", "exp": now + 60}`, used once). The tablet
+then opens its own WebSocket, `/api/v1/screen`:
+
+1. Citadel sends `{"t": "hello", "v": 1, "nonce"}`; the tablet answers
+   `{"t": "auth", "license", "sid", "sig"}`, the signature (device key, DER ECDSA-SHA256) over
+   `"LVS1-screen\n<license>\n<sid>\n<b64u nonce>"`; Citadel replies `{"t": "ok"}` or closes
+   (4401 bad signature, 4404 no such session).
+2. Tablet → Citadel: binary messages, passed to the browser as they are: kind (1 byte: 0 meta
+   JSON `{"codec": "h264", "w", "h", "dw", "dh", "encoder"}`, sent again after a rotation;
+   1 codec configuration, SPS/PPS; 2 frame), flags (1 byte, 1 = key frame), presentation time
+   in µs (8 bytes, big endian), H.264 Annex B data. Constrained Baseline, hardware encoder
+   (LVS Logs sets `constraint_set1` in the SPS: the MediaTek encoder leaves it off, and VA-API
+   decoders such as Firefox's on Intel refuse plain Baseline).
+3. Citadel → tablet: `{"t": "touch", "a": "down|move|up", "x", "y"}` (0–1 of the screen),
+   `{"t": "scroll", "x", "y", "dy"}`, `{"t": "key", "code", "meta"}` (Android key codes, from a
+   fixed list), `{"t": "text", "s"}` (≤ 500), `{"t": "keyframe"}`, `{"t": "bitrate", "bps"}`.
+
+Touches, keys and text go down only after the viewer sends `{"t": "control", "on": true}`
+(control starts off; turning it on and off is in the audit log, like opening and closing).
+On the tablet LVS Logs (system user) mirrors the display into a virtual display and encodes
+it: no MediaProjection, so nothing shows on screen. A viewer or a network that does not keep
+up loses the frames waiting (on the tablet and on Citadel) and goes on from a key frame.
+
+With the adb tunnel, `lvs-installer adb-tunnel … --scrcpy [--control]` opens the screen in
+scrcpy on the PC instead (view only unless `--control`).
+
+### File manager (Owner and Admin)
+
+The tablet's shared storage (`/storage/emulated/0`, paths given relative to it, checked on
+the tablet after resolving links), handled by LVS Logs as the system user. The browser uses
+plain HTTP on the license (session; changes need the `X-CSRF-Token` header):
+
+- `POST /licenses/<n>/files/op` with JSON `{"op": "ls"|"stat"|"mkdir"|"rename"|"move"|"delete"|"space", "path", "name", "paths", "to", "unique"}`
+  → `{"ok": true, "data"}` or `{"ok": false, "error"}` (409). Entries: `n` name, `d` folder,
+  `c` items in a folder, `s` size, `m` modified (ms), `h` hidden.
+- `GET /licenses/<n>/files/thumb?path=&size=` → a JPEG of an image or video, or 204.
+- `GET /licenses/<n>/files/get?p=…[&p=…][&zip=1][&view=1]` → the file, or a zip of several
+  files and of folders (streamed, built on the tablet). `view=1` shows pictures, video, sound
+  and text (as `text/plain`) in the page with `Content-Security-Policy: sandbox`; other kinds
+  are refused (an HTML or SVG file could otherwise run scripts on Citadel's address).
+- `PUT /licenses/<n>/files/put?path=&mode=replace|keep|fail` with the file as the body
+  (`Content-Length` needed, ≤ 8 GB); folders are made as needed. The tablet writes it to a
+  temporary file and renames it only when complete.
+
+Changes, uploads and downloads go in the audit log (`license.files_*`). Citadel keeps one
+connection per tablet for all of them, opened on demand like the remote screen (`files_open`
+with `{"t": "files", "license", "instance", "sid", "exp"}` signed by the instance key, used
+once; at most 3 sessions on the tablet) and closed after 2 minutes without requests. The
+tablet opens `/api/v1/files` and signs `"LVS1-files\n<license>\n<sid>\n<b64u nonce>"` as for
+the screen. Then, with `id` chosen by Citadel:
+
+- Citadel → tablet: `{"t": "op", "id", "a": {…}}`, `{"t": "thumb", "id", "path", "size"}`,
+  `{"t": "get", "id", "paths", "zip"}`, `{"t": "put", "id", "path", "size", "mode"}` followed
+  by binary `[1, id (4 bytes, big endian), data]` and `{"t": "put_end", "id"}`;
+  `{"t": "cancel", "id"}`.
+- Tablet → Citadel: `{"t": "res", "id", "ok", "data" | "error"}`; contents as binary
+  `[2, id, data]` (≤ 64 KB each) then `{"t": "end", "id"}`.
+
+Queues are bounded on both sides: a slow browser slows the tablet down instead of filling
+memory.
+
+### Terminal (Owner only)
+
+The browser opens `/licenses/<n>/terminal` (WebSocket, same origin, Owner session). Citadel
+sends the tablet `{"t": "shell_open", "sid", "auth"}` where `auth` is a signed envelope
+`{"t": "shell", "license", "instance", "sid", "exp"}` (60 s). The tablet starts `/system/bin/sh`
+as Sentinel's user only if the signature, license, instance, sid and expiry match and the sid
+is new; at most 2 sessions; closed after 15 min without input. Then:
+- Citadel → tablet: `{"t": "shell_in", "sid", "data"}` (≤ 4 KB), `shell_restart` (Ctrl+C:
+  new shell), `shell_close`;
+- tablet → Citadel: `{"t": "shell_out", "sid", "data"}`, `{"t": "shell_exit", "sid", "code"}`,
+  `{"t": "shell_error", "sid", "msg"}`.
+Every line typed goes in the audit log (`license.terminal_input`).
+
+### adb tunnel (Owner, maintenance with wireless debugging)
+
+The Owner opens a tunnel on the license page: duration 10, 30 or 60 minutes or until closed;
+the token (`lvt_…`) is shown once and stored hashed. `lvs-installer adb-tunnel` listens on
+`127.0.0.1:15555` and opens, for each adb connection, a WebSocket to `/api/v1/tunnel` with
+`Authorization: Bearer <token>` (binary frames both ways). Citadel refuses it (403 before the
+upgrade) if the token is closed or expired, the tablet is not in maintenance with wireless
+debugging, offline, or already has 2 tunnel connections. Then on the tablet's channel:
+- Citadel → tablet: `{"t": "tun_open", "sid", "auth"}` (signed envelope `{"t": "tunnel",
+  "license", "instance", "sid", "exp"}`, 60 s, once), `{"t": "tun_data", "sid", "data": b64u}`,
+  `{"t": "tun_close", "sid"}`;
+- tablet → Citadel: `tun_ok`, `tun_data`, `tun_close`, `{"t": "tun_error", "sid", "msg"}`.
+The tablet connects to its own adbd on 127.0.0.1 only during maintenance, and closes its
+tunnels when maintenance ends. Citadel closes a connection after 6 hours without traffic, at
+expiry, or when the tunnel is closed on the page.
 
 ## Errors
 
@@ -124,3 +339,35 @@ JSON `{"error": "<code>"}`:
 
 The tablet keeps its last accepted state through any error or network failure: an
 activated tablet stays activated offline.
+
+## Image archives (`.lvsimg`)
+
+A zip file. `manifest.json` = `{"p": …, "s": …, "key": …}`: an envelope as above (payload
+type `lvsimg`) plus the instance public key (SPKI, base64url) so that an offline installer can
+check the signature and that both archives come from the same instance (`instance` = SHA-256
+of the key). Every other entry is listed in the manifest with its SHA-256.
+
+Base archive (`base-<release>.lvsimg`), one per OS release:
+
+```json
+{"t": "lvsimg", "v": 1, "kind": "base", "release": "2026.12.1", "device": "TB-8505F",
+ "product": "akita_row_wifi", "instance": "<sha256 of key>", "created": 1796742317,
+ "partitions": [{"name": "vbmeta", "file": "vbmeta.img", "bytes": 4096, "sha256": "…"}, …]}
+```
+
+`partitions` is in flashing order. Device archive (`<license>-<build>.lvsimg`):
+
+```json
+{"t": "lvsimg", "v": 1, "kind": "license", "license": "0001", "build": 1,
+ "release": "2026.12.1", "device": "TB-8505F", "product": "akita_row_wifi",
+ "base": {"partition": "system", "sha256": "<release system>", "bytes": 4085252096},
+ "delta": {"file": "system.delta.simg", "bytes": 70257484, "sha256": "…", "chunks": 236},
+ "system_sha256": "<system after base + delta>", "sentinel": "0.2.0 (20)",
+ "apps": [{"package": "org.fdroid.fdroid", "version": "2.0.3", "code": 2000053}, …],
+ "instance": "…", "created": 1796742317}
+```
+
+The delta is an Android sparse image covering the whole `system` partition: unchanged blocks
+are `DONT_CARE`, so flashing the base `system` and then the delta leaves the partition equal to
+`system_sha256`.
+

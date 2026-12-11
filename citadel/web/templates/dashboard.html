@@ -1,40 +1,63 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ t('nav.dashboard') }}{% endblock %}
 {% block content %}
-<h1>{{ instance_name }}</h1>
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ t('nav.dashboard') }}</p>
+    <h1>{{ instance_name }}</h1>
+  </div>
+  <div class="actions">
+    <span class="status muted small"><span class="dot {{ 'live' if live_count else '' }}"></span>{{ t('dashboard.live', n=live_count) }}</span>
+  </div>
+</header>
+
 <div class="grid">
-  <a class="card tile" href="/devices">
-    <h2>{{ t('nav.devices') }}</h2>
-    <p class="big">{{ devices_online }}<span class="muted"> / {{ devices_total }}</span></p>
-    <p class="muted">{{ t('dashboard.devices_online') }}</p>
+  <a class="card stat accent" href="/devices">
+    <span class="label">{{ icon('tablet') }} {{ t('nav.devices') }}</span>
+    <span class="value">{{ devices_online }}<small> / {{ devices_total }}</small></span>
+    <span class="hint">{{ t('dashboard.devices_online') }}</span>
   </a>
-  <a class="card tile" href="/licenses">
-    <h2>{{ t('nav.licenses') }}</h2>
-    <p class="big">{{ licenses_total }}</p>
-    <p class="muted">{{ t('dashboard.licenses_pending', n=licenses_pending) }}</p>
+  <a class="card stat" href="/licenses">
+    <span class="label">{{ icon('key') }} {{ t('nav.licenses') }}</span>
+    <span class="value">{{ licenses_total }}</span>
+    <span class="hint">{{ t('dashboard.licenses_pending', n=licenses_pending) }}{% if licenses_revoked %} · <span class="danger-text">{{ t('dashboard.revoked', n=licenses_revoked) }}</span>{% endif %}</span>
   </a>
-  {% for key in ['images', 'apps'] %}
-  <section class="card tile soon-tile">
-    <h2>{{ t('nav.' ~ key) }}</h2>
-    <p class="big">—</p>
-    <p class="muted">{{ t('dashboard.coming') }}</p>
-  </section>
-  {% endfor %}
+  <a class="card stat" href="/logs?category=commands">
+    <span class="label">{{ icon('terminal') }} {{ t('dashboard.commands') }}</span>
+    <span class="value">{{ commands_pending }}</span>
+    <span class="hint">{{ t('dashboard.commands_pending') }}</span>
+  </a>
+  <a class="card stat" href="/images">
+    <span class="label">{{ icon('layers') }} {{ t('nav.images') }}</span>
+    <span class="value">{{ builds.get('done', 0) }}</span>
+    <span class="hint">{{ t('dashboard.builds', running=builds.get('queued', 0) + builds.get('running', 0), failed=builds.get('failed', 0)) }}</span>
+  </a>
 </div>
-<div class="grid two">
+
+<div class="grid wide-left">
   <section class="card">
-    <h2>{{ t('dashboard.instance') }}</h2>
-    <dl class="kv">
-      <dt>{{ t('setup.public_url') }}</dt><dd class="mono">{{ public_url }}</dd>
-      <dt>{{ t('instance.key') }}</dt><dd class="mono small">{{ key_fingerprint or '—' }}</dd>
-      <dt>{{ t('dashboard.users') }}</dt><dd>{{ users_count }}</dd>
-      <dt>{{ t('dashboard.version') }}</dt><dd>{{ version }}</dd>
-    </dl>
+    <div class="card-head"><h2>{{ icon('tablet') }} {{ t('nav.devices') }}</h2><a class="small" href="/devices">{{ t('dashboard.all_devices') }}</a></div>
+    {% if tablets %}
+    <div class="tablets">{% for i in tablets %}{% include "devices/_card.html" %}{% endfor %}</div>
+    {% else %}
+    <div class="empty">{{ icon('tablet') }}<p>{{ t('device.none') }}</p><p><a href="/licenses">{{ t('dashboard.create_license') }}</a></p></div>
+    {% endif %}
   </section>
-  <section class="card">
-    <h2>{{ t('dashboard.recent') }}</h2>
-    {% set rows = recent %}{% set compact = true %}{% include "_audit_rows.html" %}
-    <p><a href="/audit">{{ t('dashboard.all_audit') }}</a></p>
-  </section>
+  <div>
+    <section class="card">
+      <div class="card-head"><h2>{{ icon('log') }} {{ t('dashboard.recent') }}</h2><a class="small" href="/logs">{{ t('dashboard.all_audit') }}</a></div>
+      {% with hide_license = false, compact = true %}{% include "_timeline.html" %}{% endwith %}
+    </section>
+    <section class="card">
+      <h2>{{ icon('shield') }} {{ t('dashboard.instance') }}</h2>
+      <dl class="kv">
+        <dt>{{ t('setup.public_url') }}</dt><dd class="mono small">{{ public_url }}</dd>
+        <dt>{{ t('instance.key') }}</dt><dd class="mono tiny wrap">{{ key_fingerprint or '—' }}</dd>
+        <dt>{{ t('dashboard.users') }}</dt><dd>{{ users_count }}</dd>
+        <dt>{{ t('dashboard.version') }}</dt><dd class="mono">{{ version }}</dd>
+      </dl>
+    </section>
+  </div>
 </div>
 {% endblock %}

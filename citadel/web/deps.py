@@ -1,5 +1,6 @@
 """Request helpers: database, sessions, roles, CSRF and template rendering."""
 import sqlite3
+import zlib
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -29,6 +30,65 @@ def _duration(seconds) -> str:
 
 
 templates.env.filters["duration"] = _duration
+
+
+def _size(b) -> str:
+    if not isinstance(b, (int, float)):
+        return "—"
+    for unit, div in (("GB", 1e9), ("MB", 1e6), ("KB", 1e3)):
+        if b >= div:
+            return f"{b / div:.1f} {unit}"
+    return f"{b} B"
+
+
+templates.env.filters["size"] = _size
+
+
+def _day(t) -> str:
+    return datetime.fromtimestamp(t).strftime("%Y-%m-%d") if t else ""
+
+
+def _dayname(t, tr) -> str:
+    """Today, Yesterday or the date (for the day headers of the log)."""
+    if not t:
+        return "—"
+    d = datetime.fromtimestamp(t).date()
+    delta = (datetime.now().date() - d).days
+    if delta == 0:
+        return tr("time.today")
+    if delta == 1:
+        return tr("time.yesterday")
+    return d.strftime("%d/%m/%Y")
+
+
+def _ago(t, tr) -> str:
+    """How long ago, short ("now", "5 min", "3 h", "2 d")."""
+    if not t:
+        return "—"
+    s = max(0, now() - int(t))
+    if s < 45:
+        return tr("time.now")
+    if s < 3600:
+        return tr("time.min_ago", n=max(1, round(s / 60)))
+    if s < 86400:
+        return tr("time.h_ago", n=s // 3600)
+    return tr("time.d_ago", n=s // 86400)
+
+
+templates.env.filters["day"] = _day
+templates.env.filters["dayname"] = _dayname
+templates.env.filters["ago"] = _ago
+templates.env.filters["hm"] = lambda t: datetime.fromtimestamp(t).strftime("%H:%M") if t else "—"
+templates.env.filters["iso"] = lambda t: datetime.fromtimestamp(t).isoformat(timespec="seconds") if t else ""
+templates.env.globals["known"] = known
+
+
+def _command_summary(kind, args):
+    from citadel.commands import summary
+    return summary(kind, args)
+
+
+templates.env.globals["command_summary"] = _command_summary
 
 
 class LoginRequired(Exception):
@@ -127,6 +187,15 @@ async def form(request: Request, *, csrf: bool = True) -> dict:
     return data
 
 
+async def form_multi(request: Request):
+    """Like form(), but keeps repeated fields (checkbox lists) and uploaded files."""
+    data = await request.form()
+    s = session(request)
+    if s is None or data.get("csrf") != s["csrf"]:
+        raise HTTPException(status_code=403, detail="CSRF")
+    return data
+
+
 def check_csrf_header(request: Request) -> None:
     s = session(request)
     if s is None or request.headers.get("x-csrf-token") != s["csrf"]:
@@ -141,6 +210,19 @@ def locale(request: Request) -> str:
     return pick_locale(pref or request.cookies.get("citadel_lang"), request.headers.get("accept-language"))
 
 
+_STATIC = Path(__file__).parent / "static"
+
+
+def asset_version() -> str:
+    """For ?v= on static files: changes with any of them (they are cached for an hour), not
+    only with Citadel's version. A few stat calls per page."""
+    h = 0
+    for f in sorted(_STATIC.iterdir()):
+        st = f.stat()
+        h = zlib.crc32(f"{f.name}:{st.st_size}:{st.st_mtime_ns};".encode(), h)
+    return f"{__version__}-{h:08x}"
+
+
 def render(request: Request, template: str, status: int = 200, **ctx):
     lang = locale(request)
     s = session(request)
@@ -153,6 +235,7 @@ def render(request: Request, template: str, status: int = 200, **ctx):
         "user": s if s is not None and not s["mfa_pending"] else None,
         "csrf": s["csrf"] if s is not None else "",
         "version": __version__,
+        "asset_v": asset_version(),
         "instance_name": get_setting(c, "instance_name") or "LVS Citadel",
     }
     base.update(ctx)

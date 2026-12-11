@@ -1,0 +1,63 @@
+{#- Aggregated log entries (citadel/logs.py), grouped by day.
+    Context: entries, hide_license (bool), compact (bool: no codes and IPs, no terminal open/close). -#}
+{% from "_icons.html" import icon %}
+{% set glyphs = {'commands': 'terminal', 'devices': 'tablet', 'licenses': 'key', 'images': 'layers', 'access': 'user'} %}
+{% set cmd_glyphs = {'reboot': 'restart', 'shutdown': 'power', 'message': 'message', 'brightness': 'sun', 'volume': 'volume',
+                     'wifi_add': 'wifi', 'wifi_remove': 'wifi', 'bt_name': 'bluetooth', 'timezone': 'globe', 'screen_timeout': 'clock',
+                     'citadel_url': 'link', 'shell': 'terminal', 'logcat': 'log', 'screenshot': 'camera'} %}
+{% if entries %}
+<div class="timeline">
+  {% set ns = namespace(day=None) %}
+  {% for e in entries if not (compact and e.action in ('license.terminal_opened', 'license.terminal_closed')) %}
+  {% set d = e.ts | day %}
+  {% if d != ns.day %}{% set ns.day = d %}<div class="day">{{ e.ts | dayname(t) }}</div>{% endif %}
+  {% set cmd = e.cmd %}
+  {% set bad = e.action.endswith('failed') or (cmd and cmd.state == 'failed') %}
+  <article class="entry c-{{ e.category }}{{ ' bad' if bad }}">
+    <time class="time" datetime="{{ e.ts | iso }}" title="{{ e.ts | ts }}">{{ e.ts | hm }}</time>
+    <span class="glyph">{{ icon(cmd_glyphs.get(cmd.type, 'package' if cmd.type.startswith('app_') else 'terminal') if cmd else glyphs[e.category]) }}</span>
+    <div class="body">
+      <div class="title">{% if cmd %}{{ t('command.' ~ cmd.type) }}{% elif known('log.' ~ e.action) %}{{ t('log.' ~ e.action) }}{% else %}{{ e.action }}{% endif %}</div>
+      {% if cmd %}{% set s = command_summary(cmd.type, cmd.args) %}{% if s %}<div class="detail{{ ' mono' if cmd.type == 'shell' }}">{{ s }}</div>{% endif %}
+      {% elif e.lines %}<pre class="output lines">{% for l in e.lines %}<span class="term-cmd">$ </span>{{ l }}
+{% endfor %}</pre>
+      {% elif e.detail %}<div class="detail">{{ e.detail }}</div>{% endif %}
+      <div class="meta">
+        <span>{{ e.actor or t('log.system') }}</span>
+        {% if e.license and not hide_license %}<a href="/licenses/{{ e.license }}" class="mono">{{ '%04d' % e.license }}</a>
+        {% elif e.target and not e.license %}<span>{{ e.target }}</span>{% endif %}
+        {% if not compact %}{% if not cmd %}<span class="mono faint">{{ e.action }}</span>{% else %}<span class="mono faint">#{{ cmd.id }}</span>{% endif %}
+        {% if e.ip %}<span class="mono faint">{{ e.ip }}</span>{% endif %}{% endif %}
+      </div>
+      {% if cmd and cmd.result %}<div class="detail {{ 'danger-text' if cmd.state == 'failed' else 'muted' }} small">{{ cmd.result }}</div>{% endif %}
+      {% if cmd and cmd.attachment %}<div class="shot-wrap"><a class="shot" href="/licenses/{{ cmd.license }}/screens/{{ cmd.id }}.jpg" target="_blank" rel="noopener"><img src="/licenses/{{ cmd.license }}/screens/{{ cmd.id }}.jpg" alt="{{ t('command.screenshot') }} #{{ cmd.id }}" loading="lazy"></a>
+        <form method="post" action="/licenses/{{ cmd.license }}/screens/{{ cmd.id }}/keep" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="keep" value="{{ 0 if cmd.keep else 1 }}">
+          <button type="submit" class="ghost small{{ ' kept' if cmd.keep }}" title="{{ t('screenshot.keep_help') }}">{{ icon('pin' if cmd.keep else 'pin') }} {{ t('screenshot.kept' if cmd.keep else 'screenshot.keep') }}</button>
+        </form></div>{% endif %}
+      {% if cmd and cmd.output is not none %}
+      {% set n_lines = cmd.output.rstrip('\n').count('\n') + 1 if cmd.output else 0 %}
+      <div class="out-peek">
+        <button type="button" class="out-open" data-output="{{ cmd.type }}-{{ cmd.id }}" data-title="{{ t('command.' ~ cmd.type) }} · #{{ cmd.id }}"
+          data-meta="{{ (t('command.output_line_one') if n_lines == 1 else t('command.output_lines', n=n_lines)) }}{% if cmd.exit_code is not none %} · exit {{ cmd.exit_code }}{% endif %}">
+          <pre class="peek">{{ cmd.output.rstrip('\n').split('\n')[-3:] | join('\n') if cmd.output else '' }}</pre>
+          <span class="peek-bar">{{ icon('eye') }} {{ t('command.output_show') }} <span class="muted">· {{ (t('command.output_line_one') if n_lines == 1 else t('command.output_lines', n=n_lines)) }}{% if cmd.exit_code is not none %} · exit {{ cmd.exit_code }}{% endif %}</span></span>
+        </button>
+        <template data-output-of>{{ cmd.output }}</template>
+      </div>
+      {% endif %}
+    </div>
+    <div class="side-r">
+      {% if cmd %}
+        {%- if cmd.state == 'done' %}<span class="badge ok">{{ t('command.state_done') }}</span>
+        {%- elif cmd.state == 'failed' %}<span class="badge danger">{{ t('command.state_failed') }}</span>
+        {%- elif cmd.state == 'expired' %}<span class="badge">{{ t('command.state_expired') }}</span>
+        {%- else %}<span class="badge warn" data-pending>{{ t('command.state_pending') }}</span>{% endif %}
+      {% elif bad %}<span class="badge danger">{{ t('log.failed') }}</span>{% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty">{{ icon('log') }}<p>{{ t('audit.empty') }}</p></div>
+{% endif %}

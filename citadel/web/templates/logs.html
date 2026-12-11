@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('nav.audit') }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ instance_name }}</p>
+    <h1>{{ t('nav.audit') }}</h1>
+    <p class="lede">{{ t('log.lede') }}</p>
+  </div>
+</header>
+
+<nav class="segmented mb" aria-label="{{ t('log.category') }}">
+  <a href="?{{ f.query(category='', before='') }}" {% if not f.category %}aria-current="true"{% endif %}>{{ t('log.cat_all') }}</a>
+  {% for c in categories %}
+  <a href="?{{ f.query(category=c, before='') }}" {% if f.category == c %}aria-current="true"{% endif %}>{{ t('log.cat_' ~ c) }}</a>
+  {% endfor %}
+</nav>
+
+<form class="filters" method="get" action="/logs" role="search">
+  {% if f.category %}<input type="hidden" name="category" value="{{ f.category }}">{% endif %}
+  <label class="search"><span class="sr">{{ t('log.search') }}</span>{{ icon('search') }}
+    <input name="q" value="{{ f.q }}" placeholder="{{ t('log.search_hint') }}" data-search autocomplete="off"></label>
+  <input class="short mono" name="license" value="{{ '%04d' % f.license if f.license else '' }}" placeholder="{{ t('license.number') }}" inputmode="numeric" pattern="[0-9]{1,4}" aria-label="{{ t('license.number') }}" size="6">
+  <select name="user" data-submit aria-label="{{ t('audit.who') }}">
+    <option value="">{{ t('log.any_user') }}</option>
+    {% for u in users %}<option {% if u == f.user %}selected{% endif %}>{{ u }}</option>{% endfor %}
+  </select>
+  <button type="submit" class="secondary">{{ t('log.filter') }}</button>
+  {% if f.active %}<a class="button ghost" href="/logs">{{ icon('x') }} {{ t('log.clear') }}</a>{% endif %}
+</form>
+
+<section class="card">
+  {% set hide_license = false %}{% include "_timeline.html" %}
+  {% if older %}<div class="pager"><a class="button secondary" href="/logs?{{ f.query(before=older) }}">{{ t('audit.older') }}</a></div>{% endif %}
+</section>
+{% endblock %}

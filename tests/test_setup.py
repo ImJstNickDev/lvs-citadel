@@ -7,7 +7,7 @@ def test_everything_redirects_to_setup_before_owner_exists(client):
     for path in ("/", "/login", "/audit", "/admin/users"):
         r = client.get(path)
         assert r.status_code == 303 and r.headers["location"] == "/setup"
-    assert client.get("/healthz").text == "ok"
+    assert client.get("/healthz").status_code in (200, 503)      # answers, never redirects
     assert client.get("/setup").status_code == 200
 
 
@@ -57,3 +57,16 @@ def test_cross_origin_post_is_refused(cfg, app):
     assert evil.post("/setup/code", data={"code": setup_code(cfg)}).status_code == 403
     bare = TestClient(app, base_url=ORIGIN, follow_redirects=False)
     assert bare.post("/setup/code", data={"code": setup_code(cfg)}).status_code == 403
+
+
+def test_healthz_and_the_worker_thread(app):
+    from fastapi.testclient import TestClient
+    with TestClient(app) as c:                 # runs the lifespan: instance key and worker thread
+        r = c.get("/healthz")
+        body = r.json()
+        assert r.status_code == 200 and body["status"] in ("ok", "low"), body
+        assert body["checks"]["database"] == body["checks"]["key"] == body["checks"]["worker"] == "ok"
+        assert set(body) == {"status", "checks"} and r.headers["cache-control"] == "no-store"
+        app.state.worker.shutdown()
+        r = c.get("/healthz")
+        assert r.status_code == 503 and r.json()["checks"]["worker"] == "fail"

@@ -1,20 +1,115 @@
-"""Background worker. Image builds arrive in a later milestone; for now it only idles."""
+"""Background jobs: queued image builds, one at a time (design §9), and the nightly backup.
+
+Since 0.4 they run in a thread of `citadel web`: one container, one process. `citadel worker`
+is kept only so that older compose files keep starting; it idles and says so.
+"""
 import logging
+import os
 import signal
 import threading
+import time
 
-from citadel import db
+from citadel import backup, db
 from citadel.config import Config
+from citadel.imaging import builder
 
 log = logging.getLogger("citadel.worker")
+POLL_SECONDS = 2
+STALL_SECONDS = 120       # no loop for this long, and no build running: the worker is stuck
+
+
+class Worker:
+    """The job loop, with what /healthz and the Instance page show about it."""
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+        self.started = 0.0
+        self.beat = 0.0                   # time.time() of the last loop
+        self.building: int | None = None  # id of the build running now
+        self.build_since = 0.0
+
+    # ---- lifecycle ----
+    def start(self) -> "Worker":
+        self.thread = threading.Thread(target=self._run_guarded, name="citadel-worker", daemon=True)
+        self.thread.start()
+        return self
+
+    def shutdown(self, timeout: float = 10) -> None:
+        self.stop.set()
+        if self.thread:
+            self.thread.join(timeout)
+
+    def _run_guarded(self) -> None:
+        # one unexpected error must not leave Citadel without builds and backups until a restart
+        while not self.stop.is_set():
+            try:
+                self.loop()
+            except Exception:
+                log.exception("worker loop failed, restarting in 10 s")
+                self.stop.wait(10)
+
+    # ---- state ----
+    def health(self) -> dict:
+        alive = bool(self.thread and self.thread.is_alive())
+        now = time.time()
+        stalled = alive and self.building is None and now - self.beat > STALL_SECONDS
+        return {"ok": alive and not stalled, "alive": alive, "stalled": stalled, "beat": int(self.beat),
+                "building": self.building, "build_since": int(self.build_since), "started": int(self.started)}
+
+    # ---- the loop ----
+    def loop(self) -> None:
+        cfg = self.cfg
+        conn = db.connect(cfg.db_path)
+        inode = os.stat(cfg.db_path).st_ino
+        builder.fail_interrupted(conn)
+        self.started = self.started or time.time()
+        log.info("worker started")
+        next_check = 0.0
+        try:
+            while not self.stop.is_set():
+                self.beat = time.time()
+                # a restore puts another database file in place: follow it
+                try:
+                    if os.stat(cfg.db_path).st_ino != inode:
+                        conn.close()
+                        conn = db.connect(cfg.db_path)
+                        inode = os.stat(cfg.db_path).st_ino
+                        log.info("database replaced (restore): reconnected")
+                except FileNotFoundError:
+                    self.stop.wait(POLL_SECONDS)
+                    continue
+                if time.monotonic() >= next_check:
+                    next_check = time.monotonic() + 60
+                    if backup.nightly_due(conn):
+                        try:
+                            log.info("nightly backup: %s", backup.run_nightly(cfg, conn).name)
+                        except Exception:
+                            log.exception("nightly backup failed")
+                row = builder.claim_next(conn)
+                if row is None:
+                    self.stop.wait(POLL_SECONDS)
+                    continue
+                log.info("build %s (%s %s) started", row["id"], row["kind"], row["license"] or row["release"])
+                self.building, self.build_since = row["id"], time.time()
+                try:
+                    builder.run(cfg, conn, row)
+                finally:
+                    self.building = None
+                state = conn.execute("SELECT state, error FROM builds WHERE id = ?", (row["id"],)).fetchone()
+                log.info("build %s %s%s", row["id"], state["state"], f": {state['error']}" if state["error"] else "")
+        finally:
+            conn.close()
+            log.info("worker stopped")
 
 
 def run(cfg: Config) -> None:
-    db.migrate(cfg.db_path)
+    """`citadel worker`, from compose files older than 0.4: the jobs now run inside `web`.
+    Idle until stopped (exiting would only make Docker restart it in a loop)."""
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
-    log.info("worker started (no jobs yet)")
-    while not stop.wait(60):
-        pass
-    log.info("worker stopped")
+    log.warning("`citadel worker` is no longer needed: builds and backups run inside `citadel web`. "
+                "Remove the worker service from compose.yaml. Idling.")
+    stop.wait()

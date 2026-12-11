@@ -1,0 +1,45 @@
+{#- The latest stackshots of a license (live part "stackshots"). Context: lic, stackshots. -#}
+{% from "_icons.html" import icon %}
+{% if stackshots %}
+<ul class="ss-list">
+  {% for s in stackshots %}
+  <li class="ss-row ss-{{ s.state }}">
+    <span class="ss-level">{{ t('stackshot.level_' ~ s.level) }}<small>{{ (s.seconds // 60 ~ ' min') if s.seconds >= 60 else (s.seconds ~ ' s') }}</small></span>
+    <span class="ss-main">
+      <span class="ss-when">{{ s.created | ts }} · {{ s.by }}{% if not s.full %} · <span class="muted">{{ t('stackshot.basic') }}</span>{% endif %}</span>
+      {% if s.state == 'pending' %}
+      {% set ph = s.phase %}
+      {% if ph and ph.phase == 'measuring' %}
+      <span class="ss-progress" data-dur="{{ ph.seconds }}" data-at="{{ ph.elapsed }}"><span></span></span>
+      <span class="muted small">{{ t('stackshot.measuring', at=(ph.since + ph.seconds) | hm) }}</span>
+      {% else %}
+      <span class="ss-progress busy"><span></span></span>
+      <span class="muted small">{{ t('stackshot.phase_' ~ (ph.phase if ph else 'waiting')) }}</span>
+      {% endif %}
+      {% elif s.state == 'done' and s.counts %}
+      <span class="ss-counts">
+        {% if s.counts.critical %}<span class="sev critical">{{ s.counts.critical }} {{ t('stackshot.sev_critical' ~ ('_1' if s.counts.critical == 1 else '')) }}</span>{% endif %}
+        {% if s.counts.warn %}<span class="sev warn">{{ s.counts.warn }} {{ t('stackshot.sev_warn' ~ ('_1' if s.counts.warn == 1 else '')) }}</span>{% endif %}
+        {% if not s.counts.critical and not s.counts.warn %}<span class="sev ok">{{ t('stackshot.clean') }}</span>{% endif %}
+        {% if s.counts.info %}<span class="sev info">{{ s.counts.info }} {{ t('stackshot.sev_info' ~ ('_1' if s.counts.info == 1 else '')) }}</span>{% endif %}
+      </span>
+      {% elif s.state == 'done' %}
+      <span class="muted small">{{ t('stackshot.no_bundle') }}</span>
+      {% elif s.state == 'expired' %}
+      <span class="muted small">{{ s.error or t('stackshot.expired') }}</span>
+      {% else %}
+      <span class="danger-text small">{{ s.error or t('stackshot.failed') }}</span>
+      {% endif %}
+    </span>
+    <span class="ss-act">
+      {% if s.state == 'done' and s.has_bundle %}
+      <a class="button secondary small" href="/licenses/{{ lic.number }}/stackshots/{{ s.id }}">{{ t('stackshot.open') }} {{ icon('next') }}</a>
+      <a class="icon-btn" href="/licenses/{{ lic.number }}/stackshots/{{ s.id }}.zip" title="{{ t('stackshot.download') }}" aria-label="{{ t('stackshot.download') }}">{{ icon('download') }}</a>
+      {% endif %}
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty-line">{{ t('stackshot.none') }}</p>
+{% endif %}

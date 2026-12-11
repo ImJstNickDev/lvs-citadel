@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('backup.title') }}{% endblock %}
+{% macro dlg_head(title, sub='', ic='') %}
+    <header class="dlg-head">
+      {% if ic %}<span class="dlg-ico">{{ icon(ic) }}</span>{% endif %}
+      <div class="dlg-titles"><h2>{{ title }}</h2>{% if sub %}<p>{{ sub }}</p>{% endif %}</div>
+      <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+    </header>
+{% endmacro %}
+{% block content %}
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ instance_name }}</p>
+    <h1>{{ t('nav.admin') }}</h1>
+  </div>
+</header>
+{% include "admin/_nav.html" %}
+{% include "_messages.html" %}
+
+{% if restored %}
+<section class="card restored-card">
+  <span class="restored-ico">{{ icon('archive') }}</span>
+  <div>
+    <h2>{{ t('backup.restored_title', at=restored.created | ts) }}</h2>
+    <p class="muted small">{{ t('backup.restored_sub', at=restored.at | ts, v=restored.citadel or '?') }}</p>
+    {% if restored.missing_releases %}<p class="small">{{ t('backup.restored_missing') }} <span class="mono">{{ restored.missing_releases | join(', ') }}</span> — <a href="/images">{{ t('backup.import_releases') }} →</a></p>{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{# ---------- status: the last backup and the next one ---------- #}
+<section class="card backup-hero">
+  <div class="bh-state {{ 'ok' if last and not failure else 'warn' if key else 'off' }}">
+    <span class="bh-ico">{{ icon('archive') }}</span>
+    <div class="bh-text">
+      {% if not key %}
+      <strong>{{ t('backup.none_title') }}</strong>
+      <span class="muted">{{ t('backup.none_sub') }}</span>
+      {% elif last %}
+      <strong>{{ t('backup.last_now') if just_now else t('backup.last', when=last.at | ago(t)) }}</strong>
+      <span class="muted">{{ last.at | ts }} · {{ t('backup.kind_' ~ last.kind) }} · {{ last.size | size }} · {{ t('backup.verified') }}</span>
+      {% else %}
+      <strong>{{ t('backup.never') }}</strong>
+      <span class="muted">{{ t('backup.never_sub') }}</span>
+      {% endif %}
+      {% if failure %}<span class="danger-text small">{{ t('backup.nightly_failed', at=failure.at | ts) }} <span class="mono">{{ failure.error }}</span></span>{% endif %}
+    </div>
+  </div>
+  <div class="bh-side">
+    <div class="bh-next">
+      <span class="k">{{ t('backup.next') }}</span>
+      <span>{% if next_at %}{{ t('backup.next_' ~ next_day, at=next_at | hm) }}{% elif not key %}{{ t('backup.next_nokey') }}{% else %}{{ t('backup.next_off') }}{% endif %}</span>
+    </div>
+    {% if key %}
+    <form method="post" action="/admin/backup/create" data-busy>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="primary">{{ icon('archive') }} <span class="when-idle">{{ t('backup.create_now') }}</span><span class="when-busy">{{ t('backup.creating') }}</span></button>
+    </form>
+    {% else %}
+    <button type="button" class="primary" data-dialog="dlg-pass">{{ icon('key') }} {{ t('backup.set_passphrase') }}</button>
+    {% endif %}
+  </div>
+</section>
+
+<div class="grid two">
+  {# ---------- passphrase ---------- #}
+  <section class="card">
+    <h2>{{ icon('key') }} {{ t('backup.passphrase') }}</h2>
+    <p class="muted small">{{ t('backup.passphrase_help') }}</p>
+    <div class="set-row set-static">
+      <span class="set-ico">{{ icon('lock') }}</span>
+      <span class="set-label"><strong>{{ t('backup.passphrase_state') }}</strong>
+        <small>{% if key %}{{ t('backup.passphrase_set', at=key.set_at | ts, by=key.set_by) }}{% else %}{{ t('backup.passphrase_unset') }}{% endif %}</small></span>
+      <button type="button" class="secondary small" data-dialog="dlg-pass">{{ t('backup.change') if key else t('backup.set') }}</button>
+    </div>
+  </section>
+
+  {# ---------- nightly ---------- #}
+  <section class="card" id="nightly">
+    <h2>{{ icon('clock') }} {{ t('backup.nightly') }}</h2>
+    <p class="muted small">{{ t('backup.nightly_help', hour='03:00', dir=data_dir ~ '/backups') }}</p>
+    <form method="post" action="/admin/backup/keep" class="field" data-dirty>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <span class="field-k">{{ t('backup.keep') }}</span>
+      <div class="chips">{% for n in keep_choices %}<label class="chip"><input type="radio" name="keep" value="{{ n }}" {{ 'checked' if n == keep }}><span>{{ t('backup.keep_off') if n == 0 else t('backup.keep_n', n=n) }}</span></label>{% endfor %}</div>
+      <div class="form-foot"><button type="submit" class="primary small">{{ t('common.save') }}</button></div>
+    </form>
+  </section>
+</div>
+
+{# ---------- the backups on this server ---------- #}
+<section class="card spaced" id="list">
+  <h2>{{ icon('archive') }} {{ t('backup.list') }} {% if backups %}<span class="count-pill">{{ backups | length }}</span>{% endif %}</h2>
+  {% if backups %}
+  <ul class="builds backups">
+    {% for b in backups %}
+    <li>
+      <span class="b-main">
+        <span class="b-title">{{ b.created | ts }} <span class="badge {{ 'ok' if b.kind == 'manual' else '' }}">{{ t('backup.kind_' ~ b.kind) }}</span></span>
+        <span class="b-meta mono">{{ b.name }} · {{ b.size | size }} · Citadel {{ b.citadel }}</span>
+      </span>
+      <span class="b-act">
+        <a class="button secondary small" href="/admin/backup/file/{{ b.name }}" download>{{ icon('download') }} {{ t('image.download') }}</a>
+        <form method="post" action="/admin/backup/file/{{ b.name }}/delete" class="inline" data-confirm="{{ t('backup.confirm_delete', name=b.name) }}" data-confirm-ok="{{ t('common.delete') }}" data-danger>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="icon-btn danger-text" aria-label="{{ t('common.delete') }}" title="{{ t('common.delete') }}">{{ icon('trash') }}</button>
+        </form>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="muted small mt">{{ t('backup.offsite') }}</p>
+  {% else %}
+  <p class="empty-line">{{ t('backup.list_empty') }}</p>
+  {% endif %}
+</section>
+
+{# ---------- restore ---------- #}
+<section class="card spaced" id="restore">
+  <h2>{{ icon('upload') }} {{ t('backup.restore') }}</h2>
+  <p class="muted small">{{ t('backup.restore_help') }}</p>
+  <ol class="steps-list">
+    <li><strong>{{ t('backup.step1') }}</strong><span class="muted small">{{ t('backup.step1_sub') }}</span></li>
+    <li><strong>{{ t('backup.step2') }}</strong><span class="muted small">{{ t('backup.step2_sub') }}</span>
+      <div class="copyable"><code id="cli-restore">docker compose run --rm web restore /data/backups/citadel-….lvsbak</code>
+        <button type="button" class="ghost small" data-copy="#cli-restore">{{ icon('file') }} <span class="when-idle">{{ t('viewer.copy') }}</span><span class="when-done">{{ t('viewer.copied') }}</span></button></div></li>
+    <li><strong>{{ t('backup.step3') }}</strong><span class="muted small">{{ t('backup.step3_sub') }}</span></li>
+  </ol>
+  {% if verified %}
+  <div class="state-card ok verify-ok">
+    <span class="dot ok"></span>
+    <div><strong>{{ t('backup.verify_ok', file=verified.file) }}</strong>
+      <span class="muted small">{{ t('backup.verify_detail', at=verified.created | ts, instance=verified.instance or 'Citadel', v=verified.citadel,
+        l=verified.licenses, u=verified.users, a=verified.apps) }}{% if verified.releases %} · LvOS {{ verified.releases | join(', ') }}{% endif %}</span></div>
+  </div>
+  {% endif %}
+  <div class="form-foot left"><button type="button" class="secondary" data-dialog="dlg-verify">{{ icon('check') }} {{ t('backup.verify') }}</button></div>
+</section>
+
+<dialog id="dlg-pass" class="dlg" aria-label="{{ t('backup.passphrase') }}" {% if error in ('backup.passphrase_short', 'backup.passphrase_mismatch') %}data-open-now{% endif %}>
+  <div class="dlg-box">
+    {{ dlg_head(t('backup.passphrase'), t('backup.passphrase_dlg_sub'), 'key') }}
+    <form method="post" action="/admin/backup/passphrase" class="stack" data-pass-form>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if key %}<div class="note">{{ icon('alert') }}<span>{{ t('backup.change_note') }}</span></div>{% endif %}
+      <label>{{ t('backup.passphrase_new') }}
+        <span class="pw"><input name="passphrase" type="password" minlength="{{ min_passphrase }}" maxlength="200" autocomplete="new-password" required autofocus>
+          <button type="button" class="icon-btn" data-reveal aria-label="{{ t('settings.show_password') }}">{{ icon('eye') }}</button></span></label>
+      <div class="strength" data-strength><span></span><span></span><span></span><span></span></div>
+      <label>{{ t('backup.passphrase_repeat') }}
+        <span class="pw"><input name="passphrase2" type="password" minlength="{{ min_passphrase }}" maxlength="200" autocomplete="new-password" required>
+          <button type="button" class="icon-btn" data-reveal aria-label="{{ t('settings.show_password') }}">{{ icon('eye') }}</button></span></label>
+      <p class="pin-check small" data-pass-check data-short="{{ t('backup.passphrase_short') }}" data-mismatch="{{ t('backup.passphrase_mismatch') }}" data-ok="{{ t('settings.pin_ok') }}" data-min="{{ min_passphrase }}">&nbsp;</p>
+      <p class="failsafe warn">{{ icon('alert') }}<span>{{ t('backup.passphrase_warn') }}</span></p>
+      <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="submit" class="primary" disabled>{{ t('common.save') }}</button></div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="dlg-verify" class="dlg" aria-label="{{ t('backup.verify') }}" {% if error and verified is defined %}data-open-now{% endif %}>
+  <div class="dlg-box">
+    {{ dlg_head(t('backup.verify'), t('backup.verify_sub'), 'check') }}
+    <form method="post" action="/admin/backup/verify" enctype="multipart/form-data" class="stack" data-busy>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="drop">{{ icon('upload') }}<span data-drop-label>{{ t('backup.choose_file') }}</span><input type="file" name="file" accept=".lvsbak" required></label>
+      <label>{{ t('backup.passphrase') }}
+        <span class="pw"><input name="passphrase" type="password" autocomplete="off" required>
+          <button type="button" class="icon-btn" data-reveal aria-label="{{ t('settings.show_password') }}">{{ icon('eye') }}</button></span></label>
+      <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button>
+        <button type="submit" class="primary"><span class="when-idle">{{ t('backup.verify_go') }}</span><span class="when-busy">{{ t('backup.verifying') }}</span></button></div>
+    </form>
+  </div>
+</dialog>
+{% endblock %}

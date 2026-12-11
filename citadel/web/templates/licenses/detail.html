@@ -1,88 +1,777 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ t('license.title', id=id) }}{% endblock %}
 {% block content %}
-<h1>{{ t('license.title', id=id) }}{% if lic.label %} <span class="muted">· {{ lic.label }}</span>{% endif %}</h1>
-{% include "_messages.html" %}
-<div class="grid two">
-  <section class="card">
-    <h2>{{ t('device.title') }}</h2>
-    {% if lic.activated_at %}
-    <dl class="kv">
-      <dt>{{ t('common.status') }}</dt><dd>{% include "devices/_online.html" %}</dd>
-      <dt>{{ t('device.last_seen') }}</dt><dd>{{ lic.last_seen | ts }}{% if lic.last_ip %} <span class="muted small mono">{{ lic.last_ip }}</span>{% endif %}</dd>
-      <dt>{{ t('device.battery') }}</dt><dd>{% if st.battery is defined %}{{ st.battery }}%{% if st.charging %} · {{ t('device.charging') }}{% endif %}{% else %}—{% endif %}</dd>
-      <dt>{{ t('device.storage') }}</dt><dd>{% if st.storage_total %}{{ st.storage_free | gb }} / {{ st.storage_total | gb }} {{ t('device.free') }}{% else %}—{% endif %}</dd>
-      <dt>{{ t('device.network') }}</dt><dd>{{ st.network or '—' }}</dd>
-      <dt>{{ t('device.uptime') }}</dt><dd>{{ st.uptime | duration }}</dd>
-      <dt>{{ t('device.owner') }}</dt><dd>{% if st.device_owner %}<span class="badge ok">{{ t('common.yes') }}</span>{% elif st.device_owner is defined %}<span class="badge danger">{{ t('common.no') }}</span>{% else %}—{% endif %}</dd>
-      <dt>Sentinel</dt><dd class="mono">{{ st.sentinel or info.sentinel or '—' }}</dd>
-      <dt>Android</dt><dd class="mono small wrap">{{ st.android or info.android or '—' }}{% if st.build or info.build %}<br>{{ st.build or info.build }}{% endif %}</dd>
-      <dt>{{ t('device.model') }}</dt><dd>{% if info.manufacturer and info.manufacturer != 'unknown' %}{{ info.manufacturer }} {% endif %}{{ info.model or '—' }}{% if info.serial %} <span class="mono small muted">{{ info.serial }}</span>{% endif %}</dd>
-      <dt>{{ t('device.activated') }}</dt><dd>{{ lic.activated_at | ts }}{% if lic.activations > 1 %} <span class="muted small">({{ t('device.activations', n=lic.activations) }})</span>{% endif %}</dd>
-    </dl>
-    {% else %}
-    <p class="muted">{{ t('device.not_activated') }}</p>
-    {% endif %}
-  </section>
+{% set owner = user.role == 'owner' %}
+{% set activated = lic.activated_at is not none %}
+{% set pending_cmds = cmd_entries | selectattr('cmd.state', 'equalto', 'pending') | list | length if cmd_entries else 0 %}
+{% set maint_on = st.maintenance_until %}
+{% macro secs(s) %}{{ t('command.timeout_never') if s >= 86400 else ((s // 60) ~ ' min' if s >= 60 else s ~ ' s') }}{% endmacro %}
+{% macro dlg_head(title, sub='', ic='') %}
+    <header class="dlg-head">
+      {% if ic %}<span class="dlg-ico">{{ icon(ic) }}</span>{% endif %}
+      <div class="dlg-titles"><h2>{{ title }}</h2>{% if sub %}<p>{{ sub }}</p>{% endif %}</div>
+      <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+    </header>
+{% endmacro %}
+{% macro csrf_field() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 
-  <section class="card {{ 'callout' if qr and not lic.activated_at }}">
-    <h2>{{ t('license.activation') }}</h2>
-    {% if qr %}
-    <p class="muted">{{ t('license.qr_help') }}</p>
-    <div class="qr-row">
-      <div class="qr">{{ qr | safe }}</div>
-      <div class="stack">
-        <div><span class="muted small">{{ t('license.code_typed') }}</span><br><span class="mono">{{ id }}</span> · <span class="mono">{{ code }}</span></div>
-        <div class="row">
-          <a class="button secondary" href="/licenses/{{ lic.number }}/print" target="_blank" rel="noopener">{{ t('license.print') }}</a>
-        </div>
-        <p class="muted small">{{ t('license.code_single_use') }}</p>
+{# ================================================================ header: one row #}
+<section class="hero">
+  <a class="back" href="/licenses" aria-label="{{ t('nav.licenses') }}" title="{{ t('nav.licenses') }}">{{ icon('back') }}</a>
+  <div class="ident">
+    <span class="number">{{ id }}</span>
+    <div class="names">
+      <span class="label" title="{{ lic.label or '' }}">{{ lic.label or t('license.no_label') }}</span>
+      <div class="badges">
+        {% set row = lic %}{% include "licenses/_state.html" %}
+        {% if maint_on %}<a class="badge warn" href="#maintenance">{{ icon('wrench') }} {{ t('license.maintenance') }}</a>{% endif %}
+        {% if st.kiosk is defined and st.kiosk != 'off' %}<a class="badge info" href="#kiosk">{{ t('license.kiosk') }}</a>{% endif %}
+        {% for tag in lic_tags %}<a class="tag c-{{ tag.color }}" href="/devices#tag-{{ tag.id }}" title="{{ t('tags.show_all', name=tag.name) }}">{{ tag.name }}</a>{% endfor %}
+        <button type="button" class="tag-add" data-dialog="dlg-lic-tags" title="{{ t('tags.edit') }}" aria-label="{{ t('tags.edit') }}">{{ icon('tag') }}{% if not lic_tags %}<span>{{ t('tags.add') }}</span>{% endif %}</button>
       </div>
     </div>
-    <form method="post" action="/licenses/{{ lic.number }}/activation" class="row" data-confirm="{{ t('license.confirm_new_code') }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="link">{{ t('license.new_code') }}</button>
-    </form>
-    {% if lic.activated_at %}
-    <form method="post" action="/licenses/{{ lic.number }}/activation/cancel" class="row">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="link">{{ t('license.cancel_code') }}</button>
-    </form>
-    {% endif %}
-    {% else %}
-    <p class="muted">{{ t('license.reactivate_help') }}</p>
-    <form method="post" action="/licenses/{{ lic.number }}/activation" data-confirm="{{ t('license.confirm_new_code') }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="secondary">{{ t('license.new_code') }}</button>
-    </form>
-    {% endif %}
-  </section>
-</div>
+  </div>
+  {% if activated %}
+  <div class="hero-facts" data-live="/licenses/{{ lic.number }}/live/device" data-events="/licenses/{{ lic.number }}/events">{% include "licenses/_device.html" %}</div>
+  <button type="button" class="primary actions-btn" data-dialog="dlg-actions">{{ icon('bolt') }} {{ t('action.menu') }}</button>
+  {% else %}
+  <p class="muted small hero-note">{{ t('device.not_activated') }}</p>
+  {% endif %}
+</section>
 
-<div class="grid two">
+{% include "_messages.html" %}
+
+{% if unlock %}
+<section class="card callout" id="unlock">
+  <h2>{{ icon('unlock') }} {{ t('license.offline_unlock') }}</h2>
+  <p class="muted">{{ t('license.offline_unlock_help') }}</p>
+  <div class="qr-row">
+    <div class="qr">{{ unlock.qr | safe }}</div>
+    <div class="stack">
+      <div><span class="muted small">{{ t('license.unlock_code') }}</span><br><span class="mono big-secret">{{ unlock.code }}</span></div>
+      <p class="muted small">{{ t('license.unlock_single_use') }}</p>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<nav class="tabs" data-tabs aria-label="{{ t('license.sections') }}">
+  {% if activated %}
+  <a href="#overview" data-tab="overview">{{ icon('dashboard') }} {{ t('tab.overview') }}</a>
+  <a href="#settings" data-tab="settings">{{ icon('settings') }} {{ t('tab.settings') }}</a>
+  <a href="#apps" data-tab="apps">{{ icon('package') }} {{ t('tab.apps') }}{% if device_apps %} <span class="count">{{ device_apps | length }}</span>{% endif %}</a>
+  <a href="#assist" data-tab="assist">{{ icon('terminal') }} {{ t('tab.assist') }}{% if pending_cmds %} <span class="count warn">{{ pending_cmds }}</span>{% endif %}</a>
+  {% else %}
+  <a href="#activation" data-tab="activation">{{ icon('qr') }} {{ t('license.activation') }}</a>
+  {% endif %}
+  <a href="#log" data-tab="log">{{ icon('log') }} {{ t('tab.log') }}</a>
+  <a href="#license" data-tab="license">{{ icon('key') }} {{ t('tab.license') }}</a>
+</nav>
+
+{% if activated %}
+{# ================================================================ overview #}
+<section class="tabpanel" data-panel="overview">
+  <div class="grid wide-left">
+    <div>
+      <section class="card">
+        <h2>{{ icon('tablet') }} {{ t('device.title') }}</h2>
+        <div data-live="/licenses/{{ lic.number }}/live/info" data-on="device">{% include "licenses/_info.html" %}</div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>{{ icon('log') }} {{ t('license.recent') }}</h2><a class="small" href="#log" data-goto="log">{{ t('license.all_log') }}</a></div>
+        {% with entries = entries[:8], hide_license = true, compact = true %}{% include "_timeline.html" %}{% endwith %}
+      </section>
+    </div>
+    <div>
+      <section class="card">
+        <div class="card-head"><h2>{{ icon('battery') }} {{ t('device.battery_history') }}</h2>
+          {% if battery %}<span class="muted small mono">{{ battery.min }}–{{ battery.max }}%</span>{% endif %}</div>
+        <nav class="segmented small mb" aria-label="{{ t('device.history_range') }}">
+          {% for r in battery_ranges %}<a href="?battery={{ r }}#overview" {% if r == battery_range %}aria-current="true"{% endif %}>{{ t('device.range_' ~ r) }}</a>{% endfor %}
+        </nav>
+        {% if battery %}
+        <svg class="chart" viewBox="0 0 {{ battery.width }} {{ battery.height }}" preserveAspectRatio="none" role="img" aria-label="{{ t('device.battery_history') }}">
+          {% for g in battery.grid %}<line x1="0" x2="{{ battery.width }}" y1="{{ g }}" y2="{{ g }}" class="grid-line"/>{% endfor %}
+          {% for x, w in battery.spans %}<rect x="{{ x }}" y="0" width="{{ w }}" height="{{ battery.height }}" class="charging"/>{% endfor %}
+          <polygon points="{{ battery.area }}" class="area"/>
+          <polyline points="{{ battery.points }}" class="line"/>
+        </svg>
+        <p class="muted tiny chart-legend"><span class="swatch"></span> {{ t('device.charging') }}</p>
+        {% else %}
+        <p class="muted small">{{ t('device.no_history') }}</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</section>
+
+{# ================================================================ settings #}
+<section class="tabpanel" data-panel="settings">
+  <div class="grid two">
+    <section class="card" id="settings-tablet">
+      <div class="card-head"><h2>{{ icon('tablet') }} {{ t('settings.tablet') }}</h2><span class="hint-chip">{{ icon('bolt') }} {{ t('settings.instant') }}</span></div>
+      <div class="setlist">
+        <form method="post" action="/licenses/{{ lic.number }}/command/brightness" data-auto class="set-row">
+          {{ csrf_field() }}
+          <span class="set-ico">{{ icon('sun') }}</span>
+          <span class="set-k">{{ t('command.brightness') }}{% if st.brightness_auto %}<small>{{ t('command.brightness_auto') }}</small>{% endif %}</span>
+          <span class="set-v range-row" data-unit="%"><input name="percent" type="range" min="0" max="100" value="{{ st.brightness if st.brightness is defined else 60 }}" data-st="brightness" aria-label="{{ t('command.brightness') }}" required><output></output>
+            <button type="submit" class="secondary small">{{ t('command.apply') }}</button></span>
+        </form>
+        <form method="post" action="/licenses/{{ lic.number }}/command/volume" data-auto class="set-row">
+          {{ csrf_field() }}
+          <span class="set-ico">{{ icon('volume') }}</span>
+          <span class="set-k">{{ t('command.volume') }}</span>
+          <span class="set-v range-row" data-unit="%"><input name="percent" type="range" min="0" max="100" value="{{ st.volume if st.volume is defined else 50 }}" data-st="volume" aria-label="{{ t('command.volume') }}" required><output></output>
+            <button type="submit" class="secondary small">{{ t('command.apply') }}</button></span>
+        </form>
+        <form method="post" action="/licenses/{{ lic.number }}/command/screen_timeout" data-auto class="set-row">
+          {{ csrf_field() }}
+          <span class="set-ico">{{ icon('clock') }}</span>
+          <span class="set-k">{{ t('command.screen_timeout') }}</span>
+          <span class="set-v range-row"><select name="seconds" class="grow" data-st="screen_timeout" data-never="{{ t('command.timeout_never') }}" aria-label="{{ t('command.screen_timeout') }}">
+            {% set cur = st.screen_timeout if st.screen_timeout is defined else 300 %}
+            {% if cur not in screen_timeouts %}<option value="{{ cur }}" selected disabled>{{ secs(cur) }}</option>{% endif %}
+            {% for s in screen_timeouts %}<option value="{{ s }}" {{ 'selected' if s == cur }}>{{ secs(s) }}</option>{% endfor %}
+          </select><button type="submit" class="secondary small">{{ t('command.apply') }}</button></span>
+        </form>
+        <form method="post" action="/licenses/{{ lic.number }}/command/timezone" data-auto class="set-row">
+          {{ csrf_field() }}
+          <span class="set-ico">{{ icon('globe') }}</span>
+          <span class="set-k">{{ t('command.timezone') }}</span>
+          {% set tz = st.timezone or 'Europe/Rome' %}
+          <span class="set-v range-row"><select name="tz" class="grow" data-st="timezone" data-search aria-label="{{ t('command.timezone') }}">
+            {% if tz not in timezones | map(attribute='name') %}<option value="{{ tz }}" selected>{{ tz }}</option>{% endif %}
+            {% for region, zones in timezones | groupby('region') %}<optgroup label="{{ region }}">
+              {% for z in zones %}<option value="{{ z.name }}" data-hint="{{ z.offset }}" data-label="{{ z.city }} · {{ z.offset }}" {{ 'selected' if z.name == tz }}>{{ z.city }}</option>{% endfor %}
+            </optgroup>{% endfor %}
+          </select><button type="submit" class="secondary small">{{ t('command.apply') }}</button></span>
+        </form>
+        <form method="post" action="/licenses/{{ lic.number }}/command/bt_name" class="set-row" data-dirty>
+          {{ csrf_field() }}
+          <span class="set-ico">{{ icon('bluetooth') }}</span>
+          <span class="set-k">{{ t('command.bt_name') }}</span>
+          <span class="set-v range-row"><input name="name" maxlength="60" value="{{ st.device_name or ('LVS Tablet ' ~ id) }}" required class="grow" aria-label="{{ t('command.bt_name') }}" autocomplete="off"><button type="submit" class="primary small">{{ icon('check') }} {{ t('common.save') }}</button></span>
+        </form>
+        <button type="button" class="set-row set-link" data-dialog="dlg-wifi" id="wifi">
+          <span class="set-ico">{{ icon('wifi') }}</span>
+          <span class="set-k">Wi-Fi<small>{{ t('settings.wifi_sub') }}</small></span>
+          <span class="set-v">{{ st.network or '—' }}{{ icon('next', 'go') }}</span>
+        </button>
+        {% if st.private_dns %}
+        <div class="set-row" id="private-dns">
+          <span class="set-ico">{{ icon('shield') }}</span>
+          <span class="set-k">{{ t('settings.private_dns') }}<small>{{ t('settings.private_dns_sub') }}</small></span>
+          <span class="set-v"><span class="badge{{ ' ok' if st.private_dns_active }}">{{ t('settings.private_dns_' ~ st.private_dns) if st.private_dns in ('off', 'opportunistic', 'hostname') else st.private_dns }}{% if st.private_dns == 'hostname' and st.private_dns_host %} · <span class="mono">{{ st.private_dns_host }}</span>{% endif %}</span>
+            {% if st.private_dns != 'off' %}<small class="muted">{{ t('settings.private_dns_in_use') if st.private_dns_active else t('settings.private_dns_not_in_use') }}</small>{% endif %}</span>
+        </div>
+        {% endif %}
+        <button type="button" class="set-row set-link" data-dialog="dlg-url" id="citadel-url">
+          <span class="set-ico">{{ icon('link') }}</span>
+          <span class="set-k">{{ t('settings.citadel_url') }}<small>{{ t('settings.citadel_url_sub') }}</small></span>
+          <span class="set-v">{{ icon('next', 'go') }}</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="card" id="control">
+      <h2>{{ icon('shield') }} {{ t('tab.control') }}</h2>
+      <div class="setlist">
+        <button type="button" class="set-row set-link" data-dialog="dlg-maint" id="maintenance">
+          <span class="set-ico{{ ' warn' if maint_on }}">{{ icon('wrench') }}</span>
+          <span class="set-k">{{ t('license.maintenance') }}<small>{{ t('settings.maint_sub') }}</small></span>
+          <span class="set-v">{% if st.maintenance_until == -1 %}<span class="badge warn">{{ t('license.maint_on_forever') }}</span>
+            {% elif maint_on %}<span class="badge warn">{{ t('settings.until', at=st.maintenance_until | hm) }}</span>
+            {% elif st.maintenance_until is defined %}<span class="muted">{{ t('license.maint_off') }}</span>{% else %}—{% endif %}{{ icon('next', 'go') }}</span>
+        </button>
+        <button type="button" class="set-row set-link" data-dialog="dlg-kiosk" id="kiosk">
+          <span class="set-ico{{ ' info' if st.kiosk is defined and st.kiosk != 'off' }}">{{ icon('kiosk') }}</span>
+          <span class="set-k">{{ t('license.kiosk') }}<small>{{ t('settings.kiosk_sub') }}</small></span>
+          <span class="set-v">{% if st.kiosk is defined %}{{ t('license.kiosk_state_' ~ st.kiosk) }}{% else %}—{% endif %}{{ icon('next', 'go') }}</span>
+        </button>
+        <button type="button" class="set-row set-link" data-dialog="dlg-pin" id="pin">
+          <span class="set-ico">{{ icon('pin') }}</span>
+          <span class="set-k">{{ t('license.pin') }}<small>{{ t('settings.pin_sub') }}</small></span>
+          <span class="set-v">{% if lic.pin_set_at %}<span class="badge ok">{{ t('settings.pin_set') }}</span>{% else %}<span class="badge warn">{{ t('settings.pin_missing') }}</span>{% endif %}{{ icon('next', 'go') }}</span>
+        </button>
+      </div>
+    </section>
+  </div>
+</section>
+
+{# ================================================================ apps #}
+<section class="tabpanel" data-panel="apps">
   <section class="card">
-    <h2>{{ t('license.details') }}</h2>
-    <form method="post" action="/licenses/{{ lic.number }}/edit" class="stack">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>{{ t('license.label') }}<input name="label" maxlength="80" value="{{ lic.label }}"></label>
-      <label>{{ t('license.notes') }}<input name="notes" maxlength="2000" value="{{ lic.notes }}"></label>
-      <div><button type="submit" class="secondary">{{ t('common.save') }}</button></div>
-    </form>
-    <dl class="kv spaced">
-      <dt>{{ t('common.status') }}</dt><dd>{% set row = lic %}{% include "licenses/_state.html" %}</dd>
-      <dt>{{ t('common.created') }}</dt><dd>{{ lic.created_at | ts }}{% if lic.created_by %} · {{ lic.created_by }}{% endif %}</dd>
-      <dt>{{ t('license.document') }}</dt><dd><a href="/licenses/{{ lic.number }}/lvs.json">lvs-{{ id }}.json</a> <span class="muted small">{{ t('license.document_help') }}</span></dd>
-    </dl>
-    {% if not lic.activated_at %}
-    <form method="post" action="/licenses/{{ lic.number }}/delete" data-confirm="{{ t('license.confirm_delete', id=id) }}" class="spaced">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="link danger-text">{{ t('license.delete') }}</button>
-    </form>
+    <div class="card-head">
+      <h2>{{ icon('package') }} {{ t('app.on_device') }}</h2>
+      {% if device_apps %}<label class="search slim"><span class="sr">{{ t('log.search') }}</span>{{ icon('search') }}
+        <input data-filter="#app-rows" placeholder="{{ t('app.filter') }}" autocomplete="off"></label>{% endif %}
+      <button type="button" class="primary small" data-dialog="dlg-install">{{ icon('download') }} {{ t('app.install') }}</button>
+    </div>
+    {% if device_apps is not none %}
+    <p class="muted small">{{ t('app.inventory_at', when=(lic.apps_at | ts)) }} · {{ t('app.click_hint') }}</p>
+    <div class="app-list" id="app-rows">
+      {% for a in device_apps %}
+      <button type="button" class="app-row" data-item data-app data-p="{{ a.p }}" data-l="{{ a.l or a.p }}" data-n="{{ a.n or '' }}" data-v="{{ a.v }}"
+              data-s="{{ 1 if a.s else 0 }}" data-e="{{ 1 if a.e else 0 }}" data-b="{{ 1 if a.b else 0 }}">
+        <span class="app-ico" aria-hidden="true">{{ (a.l or a.p)[:1] | upper }}</span>
+        <span class="app-name"><strong>{{ a.l or a.p }}</strong><span class="mono">{{ a.p }}</span></span>
+        <span class="app-ver">{{ a.n or '—' }} <span class="faint">({{ a.v }})</span></span>
+        <span class="app-tags">
+          {% if a.s %}<span class="badge">{{ t('app.system') }}</span>{% endif %}
+          {% if a.e %}<span class="badge ok">{{ t('app.enabled') }}</span>{% else %}<span class="badge">{{ t('app.disabled') }}</span>{% endif %}
+          {% if a.b %}<span class="badge warn">{{ icon('lock') }}</span>{% endif %}
+        </span>
+        {{ icon('next', 'go') }}
+      </button>
+      {% endfor %}
+    </div>
+    <div class="empty" id="app-rows-empty" hidden>{{ icon('search') }}<p>{{ t('device.no_match') }}</p></div>
+    {% else %}
+    <div class="empty">{{ icon('package') }}<p>{{ t('app.inventory_none') }}</p></div>
     {% endif %}
   </section>
-  <section class="card">
-    <h2>{{ t('license.history') }}</h2>
-    {% set rows = history %}{% set compact = true %}{% include "_audit_rows.html" %}
+</section>
+
+{# ================================================================ assist #}
+<section class="tabpanel" data-panel="assist">
+  <div class="entry-pair spaced-b">
+    <section class="card screen-entry">
+      <span class="tile-ico">{{ icon('monitor') }}</span>
+      <div><h2>{{ t('screen.title') }}</h2><p class="muted small">{{ t('screen.entry_sub') }}</p></div>
+      <a class="button primary" href="/licenses/{{ lic.number }}/screen">{{ icon('eye') }} {{ t('screen.open') }}</a>
+    </section>
+    <section class="card screen-entry">
+      <span class="tile-ico">{{ icon('folder') }}</span>
+      <div><h2>{{ t('files.title') }}</h2><p class="muted small">{{ t('files.entry_sub') }}</p></div>
+      <a class="button primary" href="/licenses/{{ lic.number }}/files">{{ icon('folder') }} {{ t('files.open') }}</a>
+    </section>
+  </div>
+  {% if owner %}
+  <div class="term" id="terminal" data-terminal="/licenses/{{ lic.number }}/terminal"
+       data-connecting="{{ t('terminal.connecting') }}" data-ready="{{ t('terminal.ready') }}" data-closed="{{ t('terminal.closed') }}">
+    <div class="term-bar">
+      <span class="lights"><span></span><span></span><span></span></span>
+      <span class="title">sentinel@{{ id }} <span class="term-sub">{{ t('terminal.sub') }}</span></span>
+      <span class="term-state">{{ t('terminal.closed') }}</span>
+      <button type="button" class="primary small term-open">{{ icon('terminal') }} {{ t('terminal.open') }}</button>
+    </div>
+    <pre class="term-out output" aria-live="polite"></pre>
+    <div class="term-line"><span class="prompt">$</span>
+      <input class="term-in" autocomplete="off" spellcheck="false" disabled aria-label="{{ t('terminal.title') }}"></div>
+    <p class="term-help">{{ t('terminal.help') }}</p>
+  </div>
+  <script src="/static/terminal.js?v={{ asset_v }}"></script>
+  {% endif %}
+
+  <div class="grid two spaced">
+    <section class="card" id="diagnostics">
+      <div class="card-head">
+        <h2>{{ icon('pulse') }} {{ t('command.group_diagnostics') }}</h2>
+        {% if owner %}
+        <div class="seg" role="tablist" data-panes="diag">
+          <button type="button" role="tab" data-pane="logcat" aria-selected="true">{{ t('command.logcat') }}</button>
+          <button type="button" role="tab" data-pane="shell" aria-selected="false">{{ t('command.shell') }}</button>
+        </div>
+        {% endif %}
+      </div>
+      <form method="post" action="/licenses/{{ lic.number }}/command/logcat" class="stack" data-pane-of="diag" data-pane-name="logcat">
+        {{ csrf_field() }}
+        <div class="field">
+          <span class="field-k">{{ t('command.logcat_lines') }}</span>
+          <div class="chips">{% for n in logcat_lines %}<label class="chip"><input type="radio" name="lines" value="{{ n }}" {{ 'checked' if n == 300 }}><span>{{ n }}</span></label>{% endfor %}</div>
+        </div>
+        <div class="grid tight">
+          <label>{{ t('command.logcat_level') }}<select name="level">{% for l in logcat_levels %}<option value="{{ l }}" data-hint="{{ l }}" {{ 'selected' if l == 'W' }}>{{ t('command.logcat_level_' ~ l) }}</option>{% endfor %}</select></label>
+          <label>{{ t('command.logcat_filter_short') }}<input name="filter" maxlength="100" class="mono" placeholder="{{ t('command.logcat_filter_hint') }}" autocomplete="off" title="{{ t('command.logcat_filter') }}"></label>
+        </div>
+        {% if owner %}
+        <label class="switch-row"><span><strong>{{ t('command.logcat_full_title') }}</strong><small>{{ t('command.logcat_full_sub') }}</small></span>
+          <input type="checkbox" class="switch" name="full" value="1" checked></label>
+        {% endif %}
+        <div class="form-foot"><button type="submit" class="primary small">{{ icon('log') }} {{ t('command.logcat_read') }}</button></div>
+      </form>
+      {% if owner %}
+      <form method="post" action="/licenses/{{ lic.number }}/command/shell" class="stack" data-confirm="{{ t('command.confirm_shell', id=id) }}" data-pane-of="diag" data-pane-name="shell" hidden>
+        {{ csrf_field() }}
+        <div class="codebox"><span class="prompt">$</span>
+          <textarea name="cmd" rows="3" maxlength="2000" class="mono" required spellcheck="false" aria-label="{{ t('command.shell') }}" placeholder="getprop ro.build.display.id"></textarea></div>
+        <p class="muted small">{{ t('command.shell_help') }}</p>
+        <div class="form-foot">
+          <label class="inline-field">{{ t('command.shell_timeout') }} <input name="timeout" type="number" min="1" max="120" value="30" class="narrow"> s</label>
+          <button type="submit" class="primary small">{{ icon('play') }} {{ t('command.run') }}</button>
+        </div>
+      </form>
+      {% endif %}
+    </section>
+
+    {% if owner %}
+    <section class="card{{ ' callout' if tunnel }}" id="tunnel">
+      <div class="card-head"><h2>{{ icon('link') }} {{ t('tunnel.title') }}</h2>
+        {% if tunnels %}<span class="hint-chip live"><span class="dot live"></span>{{ t('tunnel.open_n', n=tunnels | length) }}</span>{% endif %}</div>
+      <p class="muted small">{{ t('tunnel.help') }}</p>
+      {% if tunnel %}
+      <div class="token-box">
+        <p class="small">{{ t('tunnel.token_ready', minutes=tunnel.minutes) if tunnel.minutes else t('tunnel.token_ready_open') }}</p>
+        <div class="copyable"><pre class="cmd" id="tunnel-cmd">lvs-installer adb-tunnel --citadel {{ tunnel.url }} --token {{ tunnel.token }}
+adb connect 127.0.0.1:15555</pre>
+          <button type="button" class="secondary small" data-copy="#tunnel-cmd">{{ icon('file') }} <span class="when-idle">{{ t('viewer.copy') }}</span><span class="when-done">{{ t('viewer.copied') }}</span></button></div>
+        <p class="muted small">{{ t('tunnel.token_once') }}</p>
+        <p class="muted small">{{ t('tunnel.scrcpy_hint') }}</p>
+      </div>
+      {% endif %}
+      {% if tunnels %}
+      <ul class="tunnels">
+        {% for tu in tunnels %}
+        <li><span class="dot {{ 'live' if tu.connections else '' }}"></span>
+          <span class="tu-main"><strong>#{{ tu.id }}</strong> · {{ tu.username }} <span class="muted small">{{ t('tunnel.since', at=tu.created_at | hm) }}</span>
+            <small>{{ t('tunnel.until_at', at=tu.expires_at | hm) if tu.expires_at else t('tunnel.until_closed') }} · {{ t('tunnel.conn_n', n=tu.connections) }}</small></span>
+          <form method="post" action="/licenses/{{ lic.number }}/tunnel/{{ tu.id }}/close" class="inline">
+            {{ csrf_field() }}<button type="submit" class="ghost small">{{ icon('x') }} {{ t('tunnel.close') }}</button></form></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if maint_on and st.adb_wifi %}
+      <form method="post" action="/licenses/{{ lic.number }}/tunnel" class="stack">
+        {{ csrf_field() }}
+        <div class="field">
+          <span class="field-k">{{ t('tunnel.duration') }}</span>
+          <div class="chips">{% for m in tunnel_durations %}<label class="chip"><input type="radio" name="minutes" value="{{ m }}" {{ 'checked' if loop.first }}><span>{{ t('tunnel.short_' ~ m) }}</span></label>{% endfor %}</div>
+        </div>
+        <div class="form-foot"><span class="muted tiny">{{ t('tunnel.rules') }}</span><button type="submit" class="primary small">{{ icon('link') }} {{ t('tunnel.create') }}</button></div>
+      </form>
+      {% else %}
+      <div class="note">{{ icon('alert') }}<span>{{ t('tunnel.needs_maintenance') }} <button type="button" class="link" data-dialog="dlg-maint">{{ t('settings.open_maint') }}</button></span></div>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <section class="card spaced" id="stackshot">
+    <div class="card-head"><h2>{{ icon('layers') }} {{ t('stackshot.title') }}</h2></div>
+    <p class="muted small">{{ t('stackshot.help') }}</p>
+    <form method="post" action="/licenses/{{ lic.number }}/command/stackshot" class="ss-start">
+      {{ csrf_field() }}
+      <div class="ss-levels" role="radiogroup" aria-label="{{ t('stackshot.level') }}">
+        {% for name, secs in stackshot_levels.items() %}
+        <label class="ss-opt"><input type="radio" name="level" value="{{ name }}" {{ 'checked' if name == 'standard' }}>
+          <span class="ss-opt-head"><strong>{{ t('stackshot.level_' ~ name) }}</strong><span class="mono">{{ (secs // 60 ~ ' min') if secs >= 60 else (secs ~ ' s') }}</span></span>
+          <small>{{ t('stackshot.level_' ~ name ~ '_sub') }}</small></label>
+        {% endfor %}
+      </div>
+      <div class="form-foot">
+        <span class="muted tiny">{{ t('stackshot.full_note') if owner else t('stackshot.basic_note') }}</span>
+        {% set busy = stackshots and stackshots[0].state == 'pending' %}
+        <button type="submit" class="primary small" {{ 'disabled' if busy }}>{{ icon('play') }} {{ t('stackshot.start') }}</button>
+      </div>
+    </form>
+    <div class="mt" data-live="/licenses/{{ lic.number }}/live/stackshots" data-on="commands">{% include "licenses/_stackshots.html" %}</div>
   </section>
-</div>
+
+  <section class="card" id="results">
+    <div class="card-head"><h2>{{ icon('log') }} {{ t('command.history') }}</h2><a class="small" href="/logs?license={{ lic.number }}&amp;category=commands">{{ t('license.open_in_log') }}</a></div>
+    <div data-live="/licenses/{{ lic.number }}/live/commands">{% with entries = cmd_entries %}{% include "licenses/_commands.html" %}{% endwith %}</div>
+  </section>
+</section>
+
+{% else %}
+{# ================================================================ activation (not activated yet) #}
+<section class="tabpanel" data-panel="activation">
+  {% include "licenses/_activation.html" %}
+</section>
+{% endif %}
+
+{# ================================================================ log #}
+<section class="tabpanel" data-panel="log">
+  <section class="card">
+    <div class="card-head"><h2>{{ icon('log') }} {{ t('license.history') }}</h2><a class="small" href="/logs?license={{ lic.number }}">{{ t('license.open_in_log') }}</a></div>
+    <div data-live="/licenses/{{ lic.number }}/live/log" data-on="commands">{% with hide_license = true %}{% include "_timeline.html" %}{% endwith %}</div>
+  </section>
+</section>
+
+{# ================================================================ license #}
+<section class="tabpanel" data-panel="license">
+  <div class="grid two">
+    <div>
+      <section class="card">
+        <h2>{{ icon('settings') }} {{ t('license.details') }}</h2>
+        <form method="post" action="/licenses/{{ lic.number }}/edit" class="stack">
+          {{ csrf_field() }}
+          <label>{{ t('license.label') }}<input name="label" maxlength="80" value="{{ lic.label }}"></label>
+          <label>{{ t('license.notes') }}<textarea name="notes" maxlength="2000" rows="3">{{ lic.notes }}</textarea></label>
+          <div class="form-foot"><button type="submit" class="primary small">{{ t('common.save') }}</button></div>
+        </form>
+        <dl class="kv spaced">
+          <dt>{{ t('common.status') }}</dt><dd>{% set row = lic %}{% include "licenses/_state.html" %}</dd>
+          <dt>{{ t('common.created') }}</dt><dd>{{ lic.created_at | ts }}{% if lic.created_by %} · {{ lic.created_by }}{% endif %}</dd>
+          <dt>{{ t('license.document') }}</dt><dd><a href="/licenses/{{ lic.number }}/lvs.json" class="mono">lvs-{{ id }}.json</a><br><span class="muted small">{{ t('license.document_help') }}</span></dd>
+        </dl>
+      </section>
+      {% if activated %}{% include "licenses/_activation.html" %}{% endif %}
+    </div>
+    <div>
+      {% include "licenses/_image.html" %}
+      <section class="card danger-zone">
+        <h2>{{ icon('alert') }} {{ t('license.danger_zone') }}</h2>
+        {% if activated and lic.state == 'active' %}
+        <form method="post" action="/licenses/{{ lic.number }}/revoke" data-confirm="{{ t('license.confirm_revoke', id=id) }}" class="stack">
+          {{ csrf_field() }}
+          <p class="muted small">{{ t('license.revoke_help') }}</p>
+          <div><button type="submit" class="danger">{{ icon('lock') }} {{ t('license.revoke') }}</button></div>
+        </form>
+        {% elif lic.state == 'revoked' %}
+        <form method="post" action="/licenses/{{ lic.number }}/unlock" class="stack">
+          {{ csrf_field() }}
+          <p class="muted small">{{ t('license.unlock_help') }}</p>
+          <div><button type="submit" class="primary">{{ icon('unlock') }} {{ t('license.unlock') }}</button></div>
+        </form>
+        {% endif %}
+        {% if not activated %}
+        <form method="post" action="/licenses/{{ lic.number }}/delete" data-confirm="{{ t('license.confirm_delete', id=id) }}" class="stack">
+          {{ csrf_field() }}
+          <div><button type="submit" class="danger">{{ icon('trash') }} {{ t('license.delete') }}</button></div>
+        </form>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</section>
+
+{# ================================================================ dialogs #}
+<dialog id="dlg-lic-tags" class="dlg" aria-label="{{ t('tags.title') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('tags.title'), t('tags.license_sub'), 'tag') }}
+    <form method="post" action="/licenses/{{ lic.number }}/tags" class="stack">
+      {{ csrf_field() }}
+      {% if all_tags %}
+      {% set mine = lic_tags | map(attribute='id') | list %}
+      <div class="tag-picks">
+        {% for tag in all_tags %}
+        <label class="tag-pick c-{{ tag.color }}"><input type="checkbox" name="tag" value="{{ tag.id }}" {{ 'checked' if tag.id in mine }}>
+          <span class="box">{{ icon('check') }}</span><span class="sw"></span><span class="nm">{{ tag.name }}</span></label>
+        {% endfor %}
+      </div>
+      {% else %}<p class="muted">{{ t('tags.none_yet') }}</p>{% endif %}
+      <div class="dlg-actions">
+        <a class="ghost button" href="/devices">{{ icon('settings') }} {{ t('tags.manage') }}</a>
+        <span class="grow"></span>
+        <button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button>
+        {% if all_tags %}<button type="submit" class="primary">{{ t('common.save') }}</button>{% endif %}
+      </div>
+    </form>
+  </div>
+</dialog>
+{% if activated %}
+<dialog id="dlg-actions" class="dlg" aria-labelledby="dlg-actions-t">
+  <div class="dlg-box">
+    <div class="dlg-step" data-step="main">
+      <header class="dlg-head">
+        <span class="dlg-ico">{{ icon('bolt') }}</span>
+        <div class="dlg-titles"><h2 id="dlg-actions-t">{{ t('action.title', id=id) }}</h2><p>{{ lic.label or t('license.no_label') }}</p></div>
+        <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+      </header>
+      <div class="tiles">
+        <form method="post" action="/licenses/{{ lic.number }}/command/screenshot">{{ csrf_field() }}
+          <button type="submit" class="tile"><span class="tile-ico">{{ icon('camera') }}</span><strong>{{ t('command.screenshot_take') }}</strong><small>{{ t('action.screenshot_sub') }}</small></button></form>
+        <button type="button" class="tile" data-step-to="message"><span class="tile-ico">{{ icon('message') }}</span><strong>{{ t('command.message') }}</strong><small>{{ t('action.message_sub') }}</small></button>
+        <form method="post" action="/licenses/{{ lic.number }}/command/reboot" data-confirm="{{ t('command.confirm_reboot', id=id) }}" data-confirm-ok="{{ t('command.reboot') }}">{{ csrf_field() }}
+          <button type="submit" class="tile"><span class="tile-ico">{{ icon('restart') }}</span><strong>{{ t('command.reboot') }}</strong><small>{{ t('action.reboot_sub') }}</small></button></form>
+        <form method="post" action="/licenses/{{ lic.number }}/command/shutdown" data-confirm="{{ t('command.confirm_shutdown', id=id) }}" data-confirm-ok="{{ t('command.shutdown') }}" data-danger>{{ csrf_field() }}
+          <button type="submit" class="tile danger"><span class="tile-ico">{{ icon('power') }}</span><strong>{{ t('command.shutdown') }}</strong><small>{{ t('action.shutdown_sub') }}</small></button></form>
+      </div>
+      <div class="dlg-links">
+        <a href="/licenses/{{ lic.number }}/screen">{{ icon('monitor') }} {{ t('action.screen') }}{{ icon('next', 'go') }}</a>
+        <a href="/licenses/{{ lic.number }}/files">{{ icon('folder') }} {{ t('action.files') }}{{ icon('next', 'go') }}</a>
+      {% if owner %}
+        <a href="#assist" data-goto="assist" data-close>{{ icon('terminal') }} {{ t('action.to_assist') }}{{ icon('next', 'go') }}</a>
+        <button type="button" data-dialog="dlg-maint" data-close>{{ icon('wrench') }} {{ t('license.maintenance') }}{{ icon('next', 'go') }}</button>
+      {% endif %}
+      </div>
+      {% if not online %}<p class="dlg-note">{{ icon('clock') }} {{ t('action.offline_note') }}</p>{% endif %}
+    </div>
+    <form method="post" action="/licenses/{{ lic.number }}/command/message" class="dlg-step" data-step="message" hidden>
+      {{ csrf_field() }}
+      <header class="dlg-head">
+        <button type="button" class="icon-btn" data-step-to="main" aria-label="{{ t('common.back') }}">{{ icon('back') }}</button>
+        <div class="dlg-titles"><h2>{{ t('command.message') }}</h2><p>{{ t('action.message_sub') }}</p></div>
+        <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+      </header>
+      <div class="msg-compose">
+        <div class="tablet-preview" aria-hidden="true"><div class="screen"><p data-preview-of="msg-text" data-empty="{{ t('action.message_preview') }}">{{ t('action.message_preview') }}</p></div></div>
+        <label>{{ t('action.message_text') }}
+          <textarea name="text" id="msg-text" rows="4" maxlength="500" required placeholder="{{ t('command.message_hint') }}" data-count></textarea>
+          <small class="counter"><span data-count-of="msg-text">0</span> / 500</small></label>
+      </div>
+      <div class="dlg-actions">
+        <button type="button" class="secondary" data-step-to="main">{{ t('common.back') }}</button>
+        <button type="submit" class="primary">{{ icon('message') }} {{ t('command.send') }}</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="dlg-wifi" class="dlg dlg-wifi" aria-labelledby="wifi-t" data-scan="/licenses/{{ lic.number }}/wifi/scan" data-csrf="{{ csrf }}"
+        data-t-searching="{{ t('wifi.searching') }}" data-t-waiting="{{ t('wifi.waiting') }}" data-t-failed="{{ t('wifi.failed') }}"
+        data-t-none="{{ t('wifi.none') }}" data-t-nosaved="{{ t('wifi.no_saved') }}" data-t-connected="{{ t('wifi.connected') }}"
+        data-t-saved="{{ t('wifi.saved') }}" data-t-hidden="{{ t('wifi.hidden') }}" data-t-forget="{{ t('wifi.forget') }}"
+        data-t-forget-q="{{ t('wifi.forget_q', ssid='{s}') }}"
+        data-t-now="{{ t('wifi.now', ssid='{s}') }}" data-t-notnow="{{ t('wifi.not_connected') }}" data-t-ago="{{ t('wifi.updated') }}"
+        data-t-open="{{ t('wifi.sec_open') }}" data-t-psk="WPA2" data-t-sae="WPA3" data-t-eap="{{ t('wifi.sec_eap') }}" data-t-owe="{{ t('wifi.sec_owe') }}"
+        data-t-update="{{ t('wifi.update_pw') }}" data-t-eapno="{{ t('wifi.eap_unsupported') }}"
+        data-t-guard="{{ t('wifi.guard', at='{at}') }}" data-t-forget-alt="{{ t('wifi.forget_current_q', ssid='{s}', next='{n}') }}"
+        data-t-forget-no="{{ t('wifi.forget_blocked') }}" data-t-dnsdhcp="{{ t('wifi.dns_dhcp', dns='{d}') }}" data-t-dnsdhcp0="{{ t('wifi.dns_dhcp_none') }}"
+        data-t-ip="{{ t('wifi.ip_address') }}" data-t-gw="{{ t('wifi.gateway') }}" data-t-mask="{{ t('wifi.mask') }}" data-t-speed="{{ t('wifi.speed') }}"
+        data-t-freq="{{ t('wifi.frequency') }}" data-t-signal="{{ t('wifi.signal') }}" data-t-mac="MAC" data-t-ipv6="IPv6" data-t-dns="DNS"
+        data-t-internet="Internet" data-t-ok="{{ t('wifi.internet_ok') }}" data-t-noint="{{ t('wifi.internet_no') }}" data-t-pdns="{{ t('wifi.private_dns') }}"
+        data-t-pdns-auto="{{ t('wifi.private_dns_auto') }}" data-t-pdns-off="{{ t('wifi.private_dns_off') }}" data-t-channel="{{ t('wifi.channel', n='{n}') }}"
+        data-t-static="{{ t('wifi.ip_static') }}" data-t-details="{{ t('wifi.details') }}" data-t-pending="{{ t('wifi.pending') }}">
+  <div class="dlg-box">
+    <div class="dlg-step" data-step="main">
+      <header class="dlg-head">
+        <span class="dlg-ico">{{ icon('wifi') }}</span>
+        <div class="dlg-titles"><h2 id="wifi-t">Wi-Fi</h2><p data-wifi-now>{{ t('settings.wifi_now', net=st.network or '—') }}</p></div>
+        <button type="button" class="icon-btn" data-wifi-refresh aria-label="{{ t('wifi.refresh') }}" title="{{ t('wifi.refresh') }}">{{ icon('restart') }}</button>
+        <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+      </header>
+      <p class="guard-card" data-wifi-guard hidden>{{ icon('shield') }}<span></span></p>
+      <div class="seg full" role="tablist" data-panes="wifi">
+        <button type="button" role="tab" data-pane="near" aria-selected="true">{{ t('wifi.tab_near') }}</button>
+        <button type="button" role="tab" data-pane="saved" aria-selected="false">{{ t('wifi.tab_saved') }} <span class="seg-count" data-wifi-count></span></button>
+        <button type="button" role="tab" data-pane="manual" aria-selected="false">{{ t('wifi.tab_manual') }}</button>
+      </div>
+      <div data-pane-of="wifi" data-pane-name="near">
+        <div class="net-list" data-wifi-near aria-live="polite"></div>
+        <p class="net-foot" data-wifi-foot></p>
+      </div>
+      <div data-pane-of="wifi" data-pane-name="saved" hidden>
+        <div class="net-list" data-wifi-saved aria-live="polite"></div>
+        <p class="net-foot">{{ t('wifi.saved_help') }}</p>
+        <form method="post" action="/licenses/{{ lic.number }}/command/wifi_remove" class="net-byname" data-confirm="{{ t('wifi.forget_q', ssid='…') }}" data-danger data-confirm-ok="{{ t('wifi.forget') }}">
+          {{ csrf_field() }}
+          <label>{{ t('wifi.forget_byname') }}<span class="range-row"><input name="ssid" maxlength="32" required autocomplete="off" class="grow" placeholder="SSID"><button type="submit" class="secondary small">{{ t('wifi.forget') }}</button></span></label>
+        </form>
+      </div>
+      <form method="post" action="/licenses/{{ lic.number }}/command/wifi_add" class="stack" data-pane-of="wifi" data-pane-name="manual" hidden>
+        {{ csrf_field() }}
+        <label>{{ t('settings.ssid') }}<input name="ssid" maxlength="32" required autocomplete="off"></label>
+        <label>{{ t('command.wifi_password') }}
+          <span class="pw"><input name="password" type="password" minlength="8" maxlength="63" autocomplete="new-password"><button type="button" class="icon-btn" data-reveal aria-label="{{ t('settings.show_password') }}">{{ icon('eye') }}</button></span></label>
+        <label class="switch-row"><span><strong>{{ t('command.wifi_hidden') }}</strong><small>{{ t('settings.wifi_hidden_sub') }}</small></span>
+          <input type="checkbox" class="switch" name="hidden" value="1"></label>
+        <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="submit" class="primary">{{ t('settings.wifi_add_send') }}</button></div>
+      </form>
+    </div>
+    <form method="post" action="/licenses/{{ lic.number }}/command/wifi_add" class="dlg-step" data-step="join" hidden data-wifi-join>
+      {{ csrf_field() }}
+      <input type="hidden" name="ssid"><input type="hidden" name="security">
+      <header class="dlg-head">
+        <button type="button" class="icon-btn" data-step-to="main" aria-label="{{ t('common.back') }}">{{ icon('back') }}</button>
+        <div class="dlg-titles"><h2 data-join-ssid></h2><p data-join-meta></p></div>
+        <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+      </header>
+      <p class="dlg-note" data-join-note hidden>{{ icon('alert') }} <span></span></p>
+      <label data-join-pw>{{ t('wifi.password') }}
+        <span class="pw"><input name="password" type="password" minlength="8" maxlength="63" autocomplete="new-password"><button type="button" class="icon-btn" data-reveal aria-label="{{ t('settings.show_password') }}">{{ icon('eye') }}</button></span></label>
+      <p class="muted small">{{ t('wifi.join_help') }}</p>
+      <p class="failsafe">{{ icon('shield') }}<span>{{ t('wifi.failsafe') }}</span></p>
+      <div class="dlg-actions"><button type="button" class="secondary" data-step-to="main">{{ t('common.back') }}</button><button type="submit" class="primary">{{ icon('wifi') }} {{ t('wifi.join') }}</button></div>
+    </form>
+    <form method="post" action="/licenses/{{ lic.number }}/command/wifi_update" class="dlg-step" data-step="net" hidden data-wifi-net>
+      {{ csrf_field() }}
+      <input type="hidden" name="ssid">
+      <header class="dlg-head">
+        <button type="button" class="icon-btn" data-step-to="main" aria-label="{{ t('common.back') }}">{{ icon('back') }}</button>
+        <div class="dlg-titles"><h2 data-net-ssid></h2><p data-net-meta></p></div>
+        <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+      </header>
+      <p class="guard-card" data-wifi-guard hidden>{{ icon('shield') }}<span></span></p>
+      <div class="net-facts" data-net-facts></div>
+      <p class="muted small" data-net-away hidden>{{ t('wifi.not_in_use') }}</p>
+      <div class="net-sec">
+        <div class="field"><span class="field-k">{{ t('wifi.ip_settings') }}</span>
+          <div class="chips"><label class="chip"><input type="radio" name="ip" value="dhcp"><span>{{ t('wifi.ip_dhcp') }}</span></label><label class="chip"><input type="radio" name="ip" value="static"><span>{{ t('wifi.ip_static') }}</span></label></div></div>
+        <p class="hint-line" data-when="ip=dhcp">{{ icon('alert') }}<span data-net-dnsnote></span></p>
+        <div class="net-grid" data-when="ip=static">
+          <label class="span2">{{ t('wifi.ip_address') }}<input name="address" class="mono" inputmode="decimal" maxlength="15" placeholder="192.168.1.50"></label>
+          <label>{{ t('wifi.prefix') }}<input name="prefix" class="mono" inputmode="numeric" maxlength="2" placeholder="24"></label>
+          <label>{{ t('wifi.gateway') }}<input name="gateway" class="mono" inputmode="decimal" maxlength="15" placeholder="192.168.1.1"></label>
+          <label>DNS 1<input name="dns1" class="mono" maxlength="45" placeholder="1.1.1.1"></label>
+          <label>DNS 2<input name="dns2" class="mono" maxlength="45" placeholder="9.9.9.9"></label>
+          <p class="span3 muted small" data-net-mask></p>
+        </div>
+      </div>
+      <div class="net-sec">
+        <div class="field"><span class="field-k">Proxy</span>
+          <div class="chips"><label class="chip"><input type="radio" name="proxy" value="none"><span>{{ t('wifi.proxy_none') }}</span></label><label class="chip"><input type="radio" name="proxy" value="manual"><span>{{ t('wifi.proxy_manual') }}</span></label><label class="chip"><input type="radio" name="proxy" value="pac"><span>{{ t('wifi.proxy_pac') }}</span></label></div></div>
+        <div class="net-grid" data-when="proxy=manual">
+          <label class="span2">{{ t('wifi.proxy_host') }}<input name="proxy_host" class="mono" maxlength="253" placeholder="proxy.example.com"></label>
+          <label>{{ t('wifi.proxy_port') }}<input name="proxy_port" class="mono" inputmode="numeric" maxlength="5" placeholder="8080"></label>
+          <label class="span3">{{ t('wifi.proxy_exclude') }}<input name="proxy_exclude" class="mono" maxlength="2000" placeholder="example.com, *.local"></label>
+        </div>
+        <div class="net-grid" data-when="proxy=pac">
+          <label class="span3">{{ t('wifi.proxy_pac_url') }}<input name="proxy_pac" class="mono" maxlength="2000" placeholder="https://…/proxy.pac"></label>
+        </div>
+      </div>
+      <div class="net-sec net-two">
+        <div class="field"><span class="field-k">{{ t('wifi.privacy') }}</span>
+          <div class="chips"><label class="chip"><input type="radio" name="mac" value="random"><span>{{ t('wifi.mac_random') }}</span></label><label class="chip"><input type="radio" name="mac" value="device"><span>{{ t('wifi.mac_device') }}</span></label></div></div>
+        <div class="field"><span class="field-k">{{ t('wifi.metered') }}</span>
+          <div class="chips"><label class="chip"><input type="radio" name="metered" value="auto"><span>{{ t('wifi.metered_auto') }}</span></label><label class="chip"><input type="radio" name="metered" value="yes"><span>{{ t('wifi.metered_yes') }}</span></label><label class="chip"><input type="radio" name="metered" value="no"><span>{{ t('wifi.metered_no') }}</span></label></div></div>
+      </div>
+      <div class="switches">
+        <label class="switch-row"><span><strong>{{ t('wifi.autojoin') }}</strong><small>{{ t('wifi.autojoin_sub') }}</small></span><input type="checkbox" class="switch" name="autojoin" value="1"></label>
+        <label class="switch-row"><span><strong>{{ t('command.wifi_hidden') }}</strong><small>{{ t('settings.wifi_hidden_sub') }}</small></span><input type="checkbox" class="switch" name="hidden" value="1"></label>
+      </div>
+      <label data-net-pw>{{ t('wifi.new_password') }}
+        <span class="pw"><input name="password" type="password" minlength="8" maxlength="63" autocomplete="new-password" placeholder="{{ t('wifi.password_keep') }}"><button type="button" class="icon-btn" data-reveal aria-label="{{ t('settings.show_password') }}">{{ icon('eye') }}</button></span></label>
+      <p class="failsafe">{{ icon('shield') }}<span>{{ t('wifi.failsafe') }}</span></p>
+      <div class="dlg-actions">
+        <button type="submit" form="wifi-forget" class="ghost danger-text" data-net-forget>{{ icon('trash') }} {{ t('wifi.forget') }}</button>
+        <span class="grow"></span>
+        <button type="button" class="secondary" data-step-to="main">{{ t('common.cancel') }}</button>
+        <button type="submit" class="primary" data-net-save>{{ t('common.save') }}</button>
+      </div>
+      <p class="muted small net-forget-why" data-net-forget-why hidden></p>
+    </form>
+    <form method="post" action="/licenses/{{ lic.number }}/command/wifi_remove" id="wifi-forget" hidden data-danger data-confirm-ok="{{ t('wifi.forget') }}">
+      {{ csrf_field() }}<input type="hidden" name="ssid">
+    </form>
+  </div>
+</dialog>
+
+<dialog id="dlg-url" class="dlg" aria-label="{{ t('settings.citadel_url') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('settings.citadel_url'), t('settings.citadel_url_sub'), 'link') }}
+    <form method="post" action="/licenses/{{ lic.number }}/command/citadel_url" class="stack" data-confirm="{{ t('command.confirm_url') }}" data-danger>
+      {{ csrf_field() }}
+      <div class="note">{{ icon('alert') }}<span>{{ t('command.citadel_url_help') }}</span></div>
+      <label>{{ t('command.citadel_url') }}<input name="url" type="url" maxlength="300" placeholder="https://" required autofocus class="mono"></label>
+      <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="submit" class="danger">{{ t('settings.citadel_url_send') }}</button></div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="dlg-maint" class="dlg" aria-label="{{ t('license.maintenance') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('license.maintenance'), t('settings.maint_sub'), 'wrench') }}
+    {% if maint_on %}
+    <div class="state-card warn">
+      <span class="dot warn"></span>
+      <div><strong>{% if st.maintenance_until == -1 %}{{ t('license.maint_on_forever') }}{% else %}{{ t('license.maint_on_until', until=st.maintenance_until | ts) }}{% endif %}</strong></div>
+      {% if st.adb_wifi %}<div class="copyable inline"><code id="adb-addr">adb connect {{ st.adb_wifi }}</code>
+        <button type="button" class="ghost small" data-copy="#adb-addr">{{ icon('file') }} <span class="when-idle">{{ t('viewer.copy') }}</span><span class="when-done">{{ t('viewer.copied') }}</span></button></div>{% endif %}
+      <form method="post" action="/licenses/{{ lic.number }}/maintenance/end" class="inline">{{ csrf_field() }}<button type="submit" class="secondary small">{{ icon('stop') }} {{ t('license.maint_end') }}</button></form>
+    </div>
+    {% endif %}
+    {% if lic.maint_id and st.maintenance_id != lic.maint_id %}<p class="dlg-note">{{ icon('clock') }} {{ t('license.maint_pending') }}</p>{% endif %}
+    <form method="post" action="/licenses/{{ lic.number }}/maintenance" class="stack">
+      {{ csrf_field() }}
+      <p class="muted small">{{ t('license.maint_help') }}</p>
+      <div class="field">
+        <span class="field-k">{{ t('license.maint_duration') }}</span>
+        <div class="chips">{% for m in maint_minutes %}<label class="chip"><input type="radio" name="minutes" value="{{ m }}" {{ 'checked' if loop.index == 2 }}><span>{{ t('license.maint_' ~ ('forever' if m < 0 else m ~ 'm')) }}</span></label>{% endfor %}</div>
+      </div>
+      <div class="switches">
+        <label class="switch-row"><span><strong>{{ t('license.maint_adb') }}</strong><small>{{ t('settings.adb_sub') }}</small></span><input type="checkbox" class="switch" name="adb" value="1"></label>
+        <label class="switch-row"><span><strong>{{ t('license.maint_adb_wifi') }}</strong><small>{{ t('settings.adb_wifi_sub') }}</small></span><input type="checkbox" class="switch" name="adb_wifi" value="1"></label>
+      </div>
+      <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button>
+        <button type="submit" class="primary">{{ icon('wrench') }} {{ t('settings.maint_restart') if maint_on else t('license.maint_start') }}</button></div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="dlg-kiosk" class="dlg" aria-label="{{ t('license.kiosk') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('license.kiosk'), t('settings.kiosk_sub'), 'kiosk') }}
+    {% if st.kiosk is defined and (st.kiosk != lic.kiosk_mode and not (st.kiosk == 'suspended' and lic.kiosk_mode == 'fixed')) %}<p class="dlg-note">{{ icon('clock') }} {{ t('license.kiosk_pending') }}</p>{% endif %}
+    <form method="post" action="/licenses/{{ lic.number }}/kiosk" class="stack">
+      {{ csrf_field() }}
+      <div class="choices" role="radiogroup" aria-label="{{ t('license.kiosk_mode') }}">
+        {% for m in kiosk_modes %}
+        <label class="choice"><input type="radio" name="mode" value="{{ m }}" {{ 'checked' if lic.kiosk_mode == m }}>
+          <span class="choice-body"><strong>{{ t('license.kiosk_mode_' ~ m) }}</strong><small>{{ t('settings.kiosk_' ~ m ~ '_sub') }}</small></span></label>
+        {% endfor %}
+      </div>
+      <label>{{ t('license.kiosk_url') }}<input name="url" type="url" maxlength="2000" placeholder="https://" value="{{ lic.kiosk_url }}" class="mono"></label>
+      <p class="muted small">{{ t('settings.kiosk_exit') }}</p>
+      <div class="dlg-actions">
+        {% if lic.kiosk_mode != 'off' %}<button type="submit" class="ghost" form="kiosk-restart">{{ icon('restart') }} {{ t('license.kiosk_restart') }}</button>{% endif %}
+        <span class="grow"></span>
+        <button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="submit" class="primary">{{ t('common.save') }}</button></div>
+    </form>
+    {% if lic.kiosk_mode != 'off' %}
+    <form method="post" action="/licenses/{{ lic.number }}/kiosk/restart" id="kiosk-restart" hidden>{{ csrf_field() }}</form>
+    {% if lic.kiosk_restart and st.kiosk_restart is defined and st.kiosk_restart != lic.kiosk_restart %}<p class="dlg-note">{{ icon('clock') }} {{ t('license.kiosk_restart_pending') }}</p>{% endif %}
+    {% endif %}
+  </div>
+</dialog>
+
+<dialog id="dlg-pin" class="dlg" aria-label="{{ t('license.pin') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('license.pin'), t('settings.pin_sub'), 'pin') }}
+    <p class="muted small">{% if lic.pin_set_at %}{{ t('license.pin_set_at', at=lic.pin_set_at | ts) }}{% if st.pin_set is defined and not st.pin_set %} {{ t('license.pin_not_on_device') }}{% endif %}{% else %}{{ t('license.pin_none') }}{% endif %}</p>
+    <form method="post" action="/licenses/{{ lic.number }}/pin" class="stack" data-pin-form>
+      {{ csrf_field() }}
+      <label>{{ t('license.pin_new') }}<input name="pin" id="pin1" type="password" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required class="mono pin-input" autofocus></label>
+      <label>{{ t('license.pin_repeat') }}<input name="pin2" id="pin2" type="password" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required class="mono pin-input"></label>
+      <p class="pin-check small" data-pin-check data-short="{{ t('settings.pin_short') }}" data-mismatch="{{ t('license.pin_mismatch') }}" data-ok="{{ t('settings.pin_ok') }}">&nbsp;</p>
+      <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="submit" class="primary" disabled>{{ t('license.pin_save') }}</button></div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="dlg-install" class="dlg" aria-label="{{ t('app.install') }}">
+  <div class="dlg-box">
+    {{ dlg_head(t('app.install'), t('app.install_sub'), 'download') }}
+    {% if catalog_apps %}
+    <form method="post" action="/licenses/{{ lic.number }}/command/app_install" class="stack">
+      {{ csrf_field() }}
+      <label>{{ t('app.install_pick') }}
+        <select name="ref" data-search>
+          {% for pkg, versions in catalog_apps | groupby('package') %}<optgroup label="{{ pkg }}">
+            {% for a in versions | sort(attribute='version_code', reverse=true) %}<option value="{{ a.ref }}" data-label="{{ a.package }} · {{ a.version_name }}" data-hint="{{ t('app.latest') if loop.first else a.version_code }}">{{ a.version_name }} ({{ a.version_code }})</option>{% endfor %}
+          </optgroup>{% endfor %}
+        </select></label>
+      <p class="muted small">{{ t('app.install_note') }}</p>
+      <div class="dlg-actions"><button type="button" class="secondary" data-close>{{ t('common.cancel') }}</button><button type="submit" class="primary">{{ icon('download') }} {{ t('app.install_send') }}</button></div>
+    </form>
+    {% else %}
+    <div class="empty">{{ icon('package') }}<p>{{ t('app.catalogue_empty') }}</p><p><a class="button secondary small" href="/apps">{{ t('nav.apps') }}</a></p></div>
+    {% endif %}
+  </div>
+</dialog>
+
+<dialog id="dlg-app" class="dlg" aria-labelledby="dlg-app-name">
+  <div class="dlg-box">
+    <header class="dlg-head">
+      <span class="app-ico big" data-app-ico></span>
+      <div class="dlg-titles"><h2 id="dlg-app-name" data-app-name></h2><p class="mono" data-app-pkg></p></div>
+      <button type="button" class="icon-btn" data-close aria-label="{{ t('common.close') }}">{{ icon('x') }}</button>
+    </header>
+    <div class="app-facts"><span data-app-ver></span><span data-app-tags></span></div>
+    <div class="tiles small">
+      {% for k, ic in [('app_open', 'play'), ('app_stop', 'stop'), ('app_disable', 'shield-off'), ('app_enable', 'check'),
+                       ('app_block_uninstall', 'lock'), ('app_allow_uninstall', 'unlock'), ('app_uninstall', 'trash')] %}
+      <form method="post" action="/licenses/{{ lic.number }}/command/{{ k }}" data-app-act="{{ k }}"{% if k == 'app_uninstall' %} data-confirm="{{ t('app.confirm_uninstall', package='…') }}" data-confirm-tpl="{{ t('app.confirm_uninstall', package='{p}') }}" data-danger{% endif %}>
+        {{ csrf_field() }}<input type="hidden" name="package" value="">
+        <button type="submit" class="tile{{ ' danger' if k == 'app_uninstall' }}"><span class="tile-ico">{{ icon(ic) }}</span><strong>{{ t('command.' ~ k) }}</strong></button>
+      </form>
+      {% endfor %}
+    </div>
+    <form method="post" action="/licenses/{{ lic.number }}/command/app_permission" class="perm" data-app-act="app_permission">
+      {{ csrf_field() }}<input type="hidden" name="package" value="">
+      <span class="field-k">{{ t('app.permission') }}</span>
+      <input name="permission" maxlength="200" list="permissions" data-combo value="android.permission.CAMERA" required class="mono" aria-label="{{ t('app.permission') }}">
+      <div class="perm-foot">
+        <div class="chips">{% for s_ in ['grant', 'deny', 'default'] %}<label class="chip"><input type="radio" name="state" value="{{ s_ }}" {{ 'checked' if loop.first }}><span>{{ t('app.permission_' ~ s_) }}</span></label>{% endfor %}</div>
+        <button type="submit" class="secondary small">{{ t('command.apply') }}</button>
+      </div>
+    </form>
+    <datalist id="permissions">{% for p in ['CAMERA', 'RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO', 'READ_MEDIA_AUDIO', 'POST_NOTIFICATIONS', 'BLUETOOTH_CONNECT', 'NEARBY_WIFI_DEVICES', 'READ_CONTACTS', 'READ_CALENDAR'] %}<option value="android.permission.{{ p }}" label="{{ p }}">{% endfor %}</datalist>
+  </div>
+</dialog>
+{% endif %}
+<script src="/static/license.js?v={{ asset_v }}"></script>
 {% endblock %}

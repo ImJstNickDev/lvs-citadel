@@ -80,6 +80,133 @@ MIGRATIONS = [
         created_by TEXT
     );
     """,
+    # 3: image builds (base archives per OS release, per-license deltas)
+    """
+    CREATE TABLE builds (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('base', 'license')),
+        license INTEGER REFERENCES licenses(number) ON DELETE CASCADE,
+        release TEXT NOT NULL,
+        apps TEXT NOT NULL DEFAULT '[]',
+        state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed')),
+        error TEXT,
+        file TEXT,
+        bytes INTEGER,
+        sha256 TEXT,
+        target_sha256 TEXT,
+        created_at INTEGER NOT NULL,
+        created_by TEXT,
+        started_at INTEGER,
+        finished_at INTEGER
+    );
+    CREATE INDEX builds_license ON builds (license, id);
+    CREATE INDEX builds_state ON builds (state, id);
+    """,
+    # 4: technician PIN (hash only) and maintenance requests, sent to the device in its signed state
+    """
+    ALTER TABLE licenses ADD COLUMN pin_salt BLOB;
+    ALTER TABLE licenses ADD COLUMN pin_hash BLOB;
+    ALTER TABLE licenses ADD COLUMN pin_iter INTEGER;
+    ALTER TABLE licenses ADD COLUMN pin_set_at INTEGER;
+    ALTER TABLE licenses ADD COLUMN maint_id INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE licenses ADD COLUMN maint_minutes INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE licenses ADD COLUMN maint_adb INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE licenses ADD COLUMN maint_at INTEGER;
+    """,
+    # 5: revocation lock: when a revoked license was last unlocked (offline unlock QR and code)
+    """
+    ALTER TABLE licenses ADD COLUMN unlocked_at INTEGER;
+    """,
+    # 6: kiosk (mode off / shortcut / fixed, WebView Kiosk home page) and remote kiosk restarts
+    """
+    ALTER TABLE licenses ADD COLUMN kiosk_mode TEXT NOT NULL DEFAULT 'off';
+    ALTER TABLE licenses ADD COLUMN kiosk_url TEXT NOT NULL DEFAULT '';
+    ALTER TABLE licenses ADD COLUMN kiosk_restart INTEGER NOT NULL DEFAULT 0;
+    """,
+    # 7: system commands (reboot, message, brightness, Wi-Fi…), sent until the tablet reports on them
+    """
+    CREATE TABLE commands (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        license INTEGER NOT NULL REFERENCES licenses(number) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        args TEXT NOT NULL DEFAULT '{}',
+        created_by TEXT,
+        created_at INTEGER NOT NULL,
+        state TEXT NOT NULL DEFAULT 'pending',
+        result TEXT,
+        done_at INTEGER
+    );
+    CREATE INDEX commands_license ON commands (license, state, id);
+    ALTER TABLE licenses ADD COLUMN maint_adb_wifi INTEGER NOT NULL DEFAULT 0;
+    """,
+    # 8: apps on the tablet (inventory sent by Sentinel when it changes)
+    """
+    ALTER TABLE licenses ADD COLUMN apps TEXT;
+    ALTER TABLE licenses ADD COLUMN apps_at INTEGER;
+    """,
+    # 9: shell command output (M7)
+    """
+    ALTER TABLE commands ADD COLUMN output TEXT;
+    ALTER TABLE commands ADD COLUMN exit_code INTEGER;
+    """,
+    # 10: diagnostics (M7): screenshot of a command, status history
+    """
+    ALTER TABLE commands ADD COLUMN attachment TEXT;
+    CREATE TABLE samples (
+        license INTEGER NOT NULL REFERENCES licenses(number) ON DELETE CASCADE,
+        ts INTEGER NOT NULL,
+        battery INTEGER NOT NULL,
+        charging INTEGER NOT NULL DEFAULT 0,
+        storage_free INTEGER
+    );
+    CREATE INDEX samples_license ON samples (license, ts);
+    """,
+    # 11: retention policy (M7): screenshots marked to keep
+    """
+    ALTER TABLE commands ADD COLUMN keep INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX audit_ts ON audit (ts);
+    CREATE TABLE tunnels (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        license INTEGER NOT NULL REFERENCES licenses(number) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        username TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER,
+        last_used INTEGER,
+        closed_at INTEGER
+    );
+    """,
+    # 12: labels on licenses, actions sent to several tablets at once
+    """
+    CREATE TABLE tags (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        color TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE TABLE license_tags (
+        license INTEGER NOT NULL REFERENCES licenses(number) ON DELETE CASCADE,
+        tag INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (license, tag)
+    );
+    CREATE INDEX license_tags_tag ON license_tags (tag);
+    CREATE TABLE batches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        created_by TEXT,
+        created_at INTEGER NOT NULL
+    );
+    CREATE TABLE batch_items (
+        batch INTEGER NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+        license INTEGER NOT NULL REFERENCES licenses(number) ON DELETE CASCADE,
+        command INTEGER,
+        expect TEXT,
+        seen_seq INTEGER,
+        note TEXT,
+        PRIMARY KEY (batch, license)
+    );
+    """,
 ]
 
 

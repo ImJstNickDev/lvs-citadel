@@ -1,0 +1,265 @@
+import json
+import os
+import shutil
+import subprocess
+import zipfile
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from citadel import db
+from citadel.imaging import apk, builder, catalog, ext4, sparse, wallpaper
+from citadel.protocol import unb64u
+from tests.apkfactory import apk as make_apk
+from tests.conftest import csrf_of
+from tests.test_licenses import new_license
+
+needs_e2fs = pytest.mark.skipif(not (shutil.which("debugfs") and shutil.which("mke2fs")), reason="e2fsprogs missing")
+
+
+def make_ext4(path: Path, size_mb: int = 16) -> None:
+    root = path.parent / "root"
+    for d in ("system/product/etc", "system/product/media", "system/system_ext/priv-app", "system/etc"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    (root / "system/product/etc/build.prop").write_text("ro.example=1\n")
+    env = {**os.environ, "E2FSPROGS_FAKE_TIME": ext4.FAKE_TIME}
+    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-b", "4096", "-U", "clear",
+                    "-E", "hash_seed=00000000-0000-0000-0000-000000000000",
+                    "-d", str(root), str(path), f"{size_mb}M"], check=True, env=env)
+    shutil.rmtree(root)
+
+
+# --- units ----------------------------------------------------------------------------
+
+def test_apk_manifest(tmp_path):
+    f = tmp_path / "a.apk"
+    f.write_bytes(make_apk("org.example.app", 42, "4.2"))
+    assert apk.read(f) == apk.ApkInfo("org.example.app", 42, "4.2")
+    bad = tmp_path / "bad.apk"
+    bad.write_bytes(b"not a zip")
+    with pytest.raises(apk.ApkError):
+        apk.read(bad)
+
+
+def test_sparse_delta_roundtrip(tmp_path):
+    base = bytearray(os.urandom(4096 * 64))
+    target = bytearray(base)
+    target[4096 * 3:4096 * 5] = os.urandom(8192)            # RAW run
+    target[4096 * 10:4096 * 13] = b"\xab\xcd\xef\x01" * 3072  # FILL run
+    target[-1] ^= 0xFF                                         # last block
+    (tmp_path / "base").write_bytes(base)
+    (tmp_path / "target").write_bytes(target)
+    stats = sparse.make_delta(tmp_path / "base", tmp_path / "target", tmp_path / "delta")
+    assert stats["changed_blocks"] == 6 and stats["raw_blocks"] == 3
+    shutil.copyfile(tmp_path / "base", tmp_path / "out")
+    sparse.apply_delta(tmp_path / "out", tmp_path / "delta")
+    assert (tmp_path / "out").read_bytes() == bytes(target)
+    (tmp_path / "delta").write_bytes((tmp_path / "delta").read_bytes()[:-10])
+    with pytest.raises(sparse.SparseError):
+        list(sparse.chunks(tmp_path / "delta"))
+
+
+@needs_e2fs
+def test_ext4_write_is_checked_and_reproducible(tmp_path):
+    make_ext4(tmp_path / "base.img")
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(os.urandom(50_000))
+    entries = [ext4.Entry("/system/product/app/x/x.apk", payload),
+               ext4.Entry("/system/product/etc/build.prop", payload)]       # replaces an existing file
+    hashes = []
+    for name in ("a.img", "b.img"):
+        img = tmp_path / name
+        shutil.copyfile(tmp_path / "base.img", img)
+        work = tmp_path / f"w-{name}"
+        work.mkdir()
+        ext4.write_files(img, entries, work)
+        ext4.fsck(img)
+        ext4.verify(img, entries)
+        hashes.append(sparse.sha256_file(img))
+    assert hashes[0] == hashes[1]
+    assert ext4.read(tmp_path / "a.img", "/system/product/app/x/x.apk") == payload.read_bytes()
+    with pytest.raises(ext4.Ext4Error):
+        ext4.write_files(tmp_path / "a.img", [ext4.Entry("/system/bad name", payload)], tmp_path)
+
+
+@needs_e2fs
+def test_ext4_remove(tmp_path):
+    make_ext4(tmp_path / "base.img")
+    img = tmp_path / "a.img"
+    shutil.copyfile(tmp_path / "base.img", img)
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(b"x" * 1000)
+    work = tmp_path / "w"
+    work.mkdir()
+    tree = ["/system/priv-app/Old/Old.apk", "/system/priv-app/Old/oat/arm64/Old.odex",
+            "/system/etc/permissions/old.xml", "/system/etc/permissions/keep.xml"]
+    ext4.write_files(img, [ext4.Entry(p, payload) for p in tree], work)
+    ext4.remove(img, ["/system/priv-app/Old", "/system/etc/permissions/old.xml"])
+    ext4.fsck(img)
+    assert not ext4.exists(img, "/system/priv-app/Old")
+    assert not ext4.exists(img, "/system/etc/permissions/old.xml")
+    assert ext4.read(img, "/system/etc/permissions/keep.xml") == payload.read_bytes()
+    with pytest.raises(ext4.Ext4Error):
+        ext4.remove(img, ["/system/priv-app/Old"])                     # already gone
+    with pytest.raises(ext4.Ext4Error):
+        ext4.remove(img, ["/system/etc"])                             # top-level folders are refused
+
+
+def test_extract_native_libs(tmp_path):
+    f = tmp_path / "a.apk"
+    f.write_bytes(make_apk("org.example.app", 1, files={
+        "lib/arm64-v8a/libapp.so": b"64", "lib/armeabi-v7a/libapp.so": b"32", "lib/x86_64/libapp.so": b"x"}))
+    assert apk.extract_native_libs(f, tmp_path / "libs") == "arm64"
+    assert [p.name for p in (tmp_path / "libs").iterdir()] == ["libapp.so"]
+    assert (tmp_path / "libs" / "libapp.so").read_bytes() == b"64"
+    f.write_bytes(make_apk("org.example.app", 1, files={"lib/armeabi-v7a/libold.so": b"32"}))
+    assert apk.extract_native_libs(f, tmp_path / "libs32") == "arm"
+    f.write_bytes(make_apk("org.example.app", 1))
+    assert apk.extract_native_libs(f, tmp_path / "none") is None and not (tmp_path / "none").exists()
+
+
+def test_wallpaper_render(tmp_path):
+    Image.new("RGB", (320, 200), (0, 0, 0)).save(tmp_path / "home.png")
+    (tmp_path / "branding.json").write_text(json.dumps({"v": 1, "home": {
+        "template": "home.png", "text": "#{license}", "x": 160, "y": 100, "size": 20, "fill": [255, 255, 255],
+        "tracking": 2, "align": "center"}}))
+    spec = wallpaper.load(tmp_path)
+    a = wallpaper.render(tmp_path, spec, "home", "0001")
+    b = wallpaper.render(tmp_path, spec, "home", "0002")
+    assert a != b and a == wallpaper.render(tmp_path, spec, "home", "0001")
+    (tmp_path / "branding.json").write_text(json.dumps({"v": 1, "home": {"template": "missing.png"}}))
+    with pytest.raises(wallpaper.BrandingError):
+        wallpaper.load(tmp_path)
+
+
+# --- end to end -----------------------------------------------------------------------
+
+def add_release(cfg, name="2026.12.1"):
+    d = cfg.os_dir / name
+    d.mkdir(parents=True)
+    make_ext4(d / "system.img")
+    (d / "vbmeta.img").write_bytes(b"\x01" * 4096)
+    (d / "profile.json").write_text(json.dumps({"v": 1, "device_name": "LVS Tablet {license}"}))
+    parts = [{"name": n, "file": f"{n}.img", "sha256": sparse.sha256_file(d / f"{n}.img")} for n in ("vbmeta", "system")]
+    (d / "release.json").write_text(json.dumps({"v": 1, "release": name, "device": "TB-8505F",
+                                                "product": "akita_row_wifi", "profile": "profile.json",
+                                                "partitions": parts}))
+    return d
+
+
+def add_branding(cfg) -> None:
+    d = cfg.branding_dir
+    d.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (320, 200)).save(d / "home.png")
+    (d / "branding.json").write_text(json.dumps({"v": 1, "home": {
+        "template": "home.png", "text": "#{license}", "x": 10, "y": 10, "size": 12}}))
+
+
+def upload(c, data: bytes, name="app.apk"):
+    csrf = csrf_of(c.get("/apps").text)
+    return c.post("/apps", data={"csrf": csrf}, files={"apk": (name, data, "application/vnd.android.package-archive")})
+
+
+def run_worker(cfg):
+    conn = db.connect(cfg.db_path)
+    try:
+        while (row := builder.claim_next(conn)) is not None:
+            builder.run(cfg, conn, row)
+        return conn.execute("SELECT * FROM builds ORDER BY id DESC").fetchall()
+    finally:
+        conn.close()
+
+
+def manifest_of(path: Path) -> dict:
+    with zipfile.ZipFile(path) as z:
+        env = json.loads(z.read("manifest.json"))
+    return json.loads(unb64u(env["p"]))
+
+
+@needs_e2fs
+def test_license_image_end_to_end(cfg, owner_client, tmp_path):
+    c = owner_client
+    number = new_license(c)
+    rel = add_release(cfg)
+    add_branding(cfg)
+
+    assert "LVS Sentinel" in c.get(f"/licenses/{number}").text       # asks for Sentinel first
+    assert upload(c, b"junk").headers["location"] == "/apps?error=app.invalid"
+    assert upload(c, make_apk(catalog.SENTINEL, 20, "0.2.0")).headers["location"] == "/apps?notice=app.added"
+    assert upload(c, make_apk(catalog.SENTINEL, 20, "0.2.0")).headers["location"] == "/apps?error=app.duplicate"
+    upload(c, make_apk("org.example.kiosk", 5, "5.0", os.urandom(20_000),
+                       files={"lib/arm64-v8a/libkiosk.so": b"\x7fELF-64", "lib/armeabi-v7a/libkiosk.so": b"\x7fELF"}))
+    upload(c, make_apk("org.example.other", 1, "1.0"))
+    assert "org.example.kiosk" in c.get("/apps").text
+
+    csrf = csrf_of(c.get(f"/licenses/{number}").text)
+    r = c.post(f"/licenses/{number}/builds", data={"csrf": csrf, "release": rel.name, "app": ["org.example.kiosk"]})
+    assert r.status_code == 303 and "image.queued" in r.headers["location"]
+    assert 'http-equiv="refresh"' in c.get(f"/licenses/{number}").text
+    build = run_worker(cfg)[0]
+    assert build["state"] == "done", build["error"]
+
+    archive = cfg.builds_dir / build["file"]
+    m = manifest_of(archive)
+    assert m["kind"] == "license" and m["license"] == "0001" and m["release"] == rel.name
+    assert [a["package"] for a in m["apps"]] == ["org.example.kiosk"]
+    # base + delta reproduces the announced system image, which holds every file
+    out = tmp_path / "flashed.img"
+    shutil.copyfile(rel / "system.img", out)
+    with zipfile.ZipFile(archive) as z:
+        (tmp_path / "delta").write_bytes(z.read("system.delta.simg"))
+    sparse.apply_delta(out, tmp_path / "delta")
+    assert sparse.sha256_file(out) == m["system_sha256"] == build["target_sha256"]
+    ext4.fsck(out)
+    doc = json.loads(ext4.read(out, "/system/product/etc/lvs/lvs.json"))
+    assert json.loads(unb64u(doc["license"]["p"]))["license"] == "0001"
+    profile = json.loads(ext4.read(out, "/system/product/etc/lvs/profile.json"))
+    assert profile["device_name"] == "LVS Tablet {license}"
+    assert profile["wallpaper"] == {"home": "/product/media/lvs/wallpaper.png"}
+    assert ext4.read(out, "/system/product/media/lvs/wallpaper.png").startswith(b"\x89PNG")
+    assert ext4.read(out, "/system/system_ext/priv-app/LvsSentinel/LvsSentinel.apk")[:2] == b"PK"
+    # chosen apps are preinstalled system apps, native libraries pre-extracted for the best ABI
+    assert ext4.read(out, "/system/product/app/org.example.kiosk/org.example.kiosk.apk")[:2] == b"PK"
+    assert ext4.read(out, "/system/product/app/org.example.kiosk/lib/arm64/libkiosk.so") == b"\x7fELF-64"
+    assert not ext4.exists(out, "/system/product/app/org.example.kiosk/lib/arm")
+    assert not ext4.exists(out, "/system/product/app/org.example.other")
+
+    r = c.get(f"/builds/{build['id']}/download")
+    assert r.status_code == 200 and r.content == archive.read_bytes()
+    csrf = csrf_of(c.get(f"/licenses/{number}").text)
+    assert c.post(f"/builds/{build['id']}/delete", data={"csrf": csrf}).status_code == 303
+    assert not archive.exists() and c.get(f"/builds/{build['id']}/download").status_code == 404
+
+
+@needs_e2fs
+def test_base_archive_and_failures(cfg, owner_client):
+    c = owner_client
+    rel = add_release(cfg)
+    csrf = csrf_of(c.get("/images").text)
+    assert c.post(f"/images/{rel.name}/base", data={"csrf": csrf}).status_code == 303
+    build = run_worker(cfg)[0]
+    assert build["state"] == "done", build["error"]
+    m = manifest_of(cfg.builds_dir / build["file"])
+    assert [p["name"] for p in m["partitions"]] == ["vbmeta", "system"]
+    with zipfile.ZipFile(cfg.builds_dir / build["file"]) as z:
+        assert z.read("vbmeta.img") == (rel / "vbmeta.img").read_bytes()
+
+    # a release whose image no longer matches release.json is refused
+    with open(rel / "vbmeta.img", "r+b") as f:
+        f.write(b"\x02")
+    c.post(f"/images/{rel.name}/base", data={"csrf": csrf})
+    build = run_worker(cfg)[0]
+    assert build["state"] == "failed" and "differs" in build["error"]
+    assert rel.name in c.get("/images").text
+
+    # a license build without Sentinel in the catalogue is not queued
+    number = new_license(c)
+    csrf = csrf_of(c.get(f"/licenses/{number}").text)
+    r = c.post(f"/licenses/{number}/builds", data={"csrf": csrf, "release": rel.name})
+    assert r.headers["location"].endswith("error=image.no_sentinel")
+
+
+def test_paths_need_login(client):
+    for path in ("/images", "/apps", "/builds/1/download", "/branding/home.png"):
+        assert client.get(path).status_code in (303, 401, 403)

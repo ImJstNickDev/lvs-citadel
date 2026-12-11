@@ -207,9 +207,10 @@ by Sentinel at activation.
 build step). Image builds use `e2fsprogs` (`debugfs`, `e2fsck`), Pillow for wallpapers and
 `aapt2` / `apksigner` for overlays.
 
-**Docker Compose**: `web` (UI + API; joins the project network and the reverse proxy's
-external network; publishes no host ports) and `worker` (image builds and long jobs;
-project network only). Bind mounts under `./data/`:
+**Docker Compose**: one service, `web` (UI + API, joins the reverse proxy's external network
+and publishes no host ports). Image builds, the nightly backup and the retention pass run in
+background threads/tasks of the same process; `/healthz` reports database, instance key,
+jobs and disk space (503 when one fails). Bind mounts under `./data/`:
 
 | Path | Content |
 |---|---|
@@ -241,6 +242,31 @@ files get fixed timestamps and `E2FSPROGS_FAKE_TIME` pins the superblock write t
 4. block-by-block comparison with the base → **sparse delta** holding only changed
    blocks (`DONT_CARE` elsewhere);
 5. keep the delta and the final hash; delete the full copy.
+
+**Implementation (M3).**
+- *OS release* = folder `data/os/<release>/` with the partition images, `release.json`
+  (partitions in flashing order with SHA-256, device, fastboot product) and the device
+  profile. The release `system` already contains Sentinel's platform files (device-policy
+  role overlay, hidden-API sysconfig, privapp permissions) and the LVS properties in
+  `/product/etc/build.prop` (rotation lock from boot, Bluetooth fix, time zone, locale).
+- *Per-license files* written by the worker: `priv-app/LvsSentinel` (newest Sentinel of the
+  app catalogue), `/product/etc/lvs/lvs.json`, `/product/etc/lvs/profile.json` (release
+  profile + wallpapers), `/product/app/<package>/<package>.apk` (chosen apps, as
+  preinstalled system apps, with their native libraries pre-extracted to `lib/<isa>/`: the
+  package manager does not extract them for system apps),
+  `/product/media/lvs/{wallpaper,lockscreen}.png` (rendered from `data/branding/`).
+- *Device profile*: everything that lives in `/data` (settings, density, dark theme, colour
+  mode, gesture navigation, time zone, device name, Home, wallpapers, disabled packages, app
+  installs) is applied by Sentinel after Android's setup completes, once per profile
+  content; pending steps are retried. The chosen apps are already installed at first boot
+  (system apps): they can be updated (the update lives in `/data`) and disabled, not
+  uninstalled. Sentinel's app step only remains for apps added later from Citadel.
+- Build time for license 0001 on the reference release: **17 s**, delta 70 MB (39 MB
+  zipped) with five apps; base archive 1.6 GB.
+- **OS updates over existing data** (later): the written directories keep fixed timestamps,
+  and Android's package cache is keyed on the directory time, so a changed APK in an existing
+  directory is not re-read until the cache is cleared or the build fingerprint changes. An OS
+  update must bump the fingerprint (or clear `/data/system/package_cache`).
 
 **`.lvsimg` format** (zip with a different extension):
 - `base-<release>.lvsimg`: all shared partitions (`system` sparse, `vendor`, `vbmeta`,
@@ -278,7 +304,10 @@ files get fixed timestamps and `E2FSPROGS_FAKE_TIME` pins the superblock write t
 3. **M2** Licenses and cryptography; Sentinel: QR activation, check-in, state. — *Citadel 0.2,
    Sentinel 0.1*: activation and check-ins verified on the reference tablet against a local
    Citadel (typed code; QR decoding unit-tested), recovery after outages and reboots.
-4. **M3** Image builds, `.lvsimg`, lvs-installer; end-to-end test on a device.
+4. **M3** Image builds, `.lvsimg`, lvs-installer; end-to-end test on a device. — *Citadel
+   0.3, Sentinel 0.2, lvs-installer 0.3*: per-license builds verified on the PC (base + delta
+   = announced hash, clean filesystem) and the device profile verified on the reference
+   tablet; the fresh-install run is M3b.
 5. **M4** Revocation and unlock (online, QR, code).
 6. **M5** Kiosk, maintenance, system commands.
 7. **M6** App management and Sentinel self-update.
