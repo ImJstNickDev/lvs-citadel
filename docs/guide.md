@@ -1,0 +1,221 @@
+# LVS Citadel — administrator's guide
+
+For the people who run an LVS tablet fleet from Citadel: from the first start of a new
+instance to installing a tablet, the everyday work and getting a tablet out of trouble.
+Installing Citadel itself is in the [README](../README.md#deploy); how it works inside is in
+[design.md](design.md). [Italiano](guida.md).
+
+- [1. The pieces](#1-the-pieces)
+- [2. A new instance](#2-a-new-instance)
+- [3. Preparing images](#3-preparing-images)
+- [4. Installing a tablet](#4-installing-a-tablet)
+- [5. The fleet](#5-the-fleet)
+- [6. One tablet](#6-one-tablet)
+- [7. Assistance from a distance](#7-assistance-from-a-distance)
+- [8. On site: technician PIN and maintenance](#8-on-site-technician-pin-and-maintenance)
+- [9. Revoking and unlocking](#9-revoking-and-unlocking)
+- [10. Users and sessions](#10-users-and-sessions)
+- [11. Backups](#11-backups)
+- [12. When something does not work](#12-when-something-does-not-work)
+
+## 1. The pieces
+
+| | What it is |
+|---|---|
+| **Citadel** | This panel. It issues licenses, builds each tablet's image and sends the tablets their state and commands, all signed with the **instance key**. |
+| **LVS Sentinel** | The app inside every tablet. It activates the tablet, applies its settings, carries out Citadel's commands and locks the tablet if its license is revoked. |
+| **License** | One per tablet: its number (`0001`, `0002`, …) *is* the tablet's ID, printed on its wallpaper. |
+| **LvOS release** | The operating system, the same for every tablet (`2026.12.8`). From it Citadel makes a **base archive**, and for each license a small **tablet image** on top of it. |
+| **lvs-installer** | The program for Linux, Windows and macOS that writes the two archives onto a tablet over USB. |
+
+A tablet talks to Citadel on its own: every 5 minutes, and at once through a live channel
+while it is online. Nothing needs to be opened on the tablet's network.
+
+## 2. A new instance
+
+1. **First start.** Citadel prints a one-time setup code in its log
+   (`docker compose logs web`). Open the public address, type the code, name the instance,
+   check its public URL and create the **Owner** account. To move an existing instance to a
+   new server, choose *From a backup* instead (§11).
+2. **Secure your account** (*Your account*): add a **passkey** (fingerprint, face, security
+   key) or an **authenticator app**. Passkeys belong to the address of the instance: if the
+   public URL changes later, they must be added again.
+3. **Backups** (*Administration → Backup*): choose the passphrase. From then on Citadel makes
+   an encrypted backup every night (§11).
+4. **Admins** (*Administration → Users*): add the other people. An Admin can do everything
+   except users, instance settings, backups, the terminal and adb tunnels.
+
+The **Overview** shows a *First steps* list until everything is done: each step takes you
+where it is done. Close it with ✕ when you no longer need it.
+
+## 3. Preparing images
+
+1. **LvOS release.** Copy the release folder (partition images and `release.json`) into
+   `data/os/<release>/` on the server. It appears under **Images → OS releases**. Press
+   *Build base archive*: `base-<release>.lvsimg` (about 1.6 GB) is the same for every tablet
+   and is downloaded once per PC.
+2. **Apps** (**Apps**): upload the APKs, **LVS Sentinel** first (it always goes in), then the
+   apps to preinstall. The newest version of each app is the one used.
+3. **Wallpapers** (optional, **Images → Wallpapers**): Home and lock screen with the tablet's
+   number on them.
+4. **The tablet's image.** On the license's page, tab **License → Device image**: choose the
+   release and the apps, then *Build image*. It takes a few seconds; the result
+   (`0001-N.lvsimg`, tens of MB) appears below, ready to download.
+
+The chosen apps are part of the system: they cannot be uninstalled from the tablet, but
+they can be updated (§6).
+
+## 4. Installing a tablet
+
+**You need**: the tablet with its **bootloader unlocked**, a USB cable, a PC with
+[`lvs-installer`](../installer/) and Google's platform-tools, the base archive and the
+tablet's image, and the license's activation code (printed sheet or the license page).
+
+1. **License.** *Licenses → New license*: a number, a name (for example the room) and notes.
+   The page shows the activation **QR code** and *Print*.
+2. **Fastboot.** Tablet off; hold **Volume down + Power**, release Power at the Lenovo logo,
+   keep Volume down until the fastboot screen appears. Connect the cable.
+3. **Check** the archives and the tablet without writing anything:
+   ```
+   lvs-installer check --base base-2026.12.8.lvsimg --device 0001-3.lvsimg
+   ```
+4. **Write.** First installation, **erasing everything on the tablet** (you type
+   `ERASE <serial>` to confirm):
+   ```
+   lvs-installer flash --base base-2026.12.8.lvsimg --device 0001-3.lvsimg --mode new
+   ```
+   Without `--mode new` the tablet's data is kept: that is how a tablet moves to a new
+   release or a new image.
+5. **First start.** The tablet restarts into the LVS setup: language, Wi-Fi, then
+   **LVS license**: frame the QR code (or type the code). It needs the network to reach
+   Citadel. Then date and time, and the screen lock, which the user chooses.
+6. When the setup ends, Sentinel applies the profile: settings, Home, wallpapers. The
+   tablet appears in **Tablets**, online.
+
+An activation code works once. To activate the same license again (after a factory reset,
+or on a replacement tablet), issue a new one: **License → Activation**.
+
+## 5. The fleet
+
+**Tablets** shows a card per tablet: online or not, battery, last contact, network, Sentinel.
+
+- **Labels.** Coloured labels group tablets (floor, client, room…). *Manage labels* creates,
+  renames, recolours and deletes them; the chips above the cards filter by label. A tablet
+  can have several.
+- **Selection.** The box at the top right of a card selects it; once something is selected,
+  a click on a card selects too (Shift for a range, Esc to clear). *Select visible* takes
+  every card the filter shows.
+- **Actions on the selection** (*Action* in the bar at the bottom): message on screen,
+  restart, power off, brightness, volume, screen timeout, time zone, Wi-Fi network, install
+  or remove an app, kiosk, maintenance. The confirmation says how many tablets it reaches
+  and how many are offline: they get it when they reconnect. A page follows the action
+  tablet by tablet; *Recent actions* keeps the latest ones.
+- **Search** (Ctrl+K, ⌘K on a Mac, or *Search* in the side bar): a tablet by number, name,
+  notes, serial or label; labels, apps, users, pages, and actions such as *New license*.
+  Enter opens, Ctrl+Enter opens in a new tab.
+
+## 6. One tablet
+
+The license's page has a header with the tablet's live state and **Actions** (restart,
+message, screenshot…), then tabs:
+
+| Tab | What is there |
+|---|---|
+| **Overview** | Device, versions, address, battery and memory history, recent activity |
+| **Settings** | Brightness, volume, screen timeout, time zone, Bluetooth name, Wi-Fi networks (add, edit, remove; a change that cuts the tablet off is undone by itself after 10 minutes), Citadel address. **Control**: maintenance, kiosk, technician PIN |
+| **Apps** | Every app on the tablet: install or update from the catalogue, remove, enable or disable, open, close, permissions, block uninstall |
+| **Assistance** | Remote screen, files, terminal, system log, stackshot, adb tunnel, command history (§7) |
+| **Log** | Everything that happened to this tablet, who did it and when |
+| **License** | Name and notes, activation, the tablet's image, **Danger zone** (revoke) |
+
+**Kiosk** (*Settings → Control → Kiosk*): off (default), *shortcut* (a web page as an app on
+the Home) or *fixed* (the tablet only shows that page, also after a restart). Leaving a
+fixed kiosk on site: hold **Volume up + Volume down** for 3 seconds, then the technician PIN.
+
+## 7. Assistance from a distance
+
+All of it under **Assistance**, with the tablet online:
+
+- **Remote screen**: the tablet's screen in the browser. It starts *view only*; turn on
+  *Control* to touch, type and use the keys. Nothing appears on the tablet.
+- **Files**: the tablet's storage (Download, Pictures, …). Drag files and folders onto the
+  page to upload them; download files, or several at once as a zip; rename, move, delete.
+- **Terminal** (Owner): a shell on the tablet, with Sentinel's permissions. Every line typed
+  goes in the log.
+- **System log**: the latest lines, filtered by level or text; *Full log* reads all the apps
+  and the system.
+- **Stackshot**: for a problem that is hard to catch. The tablet measures itself every half
+  second for 15 s, 1 min or 5 min, takes screenshots and collects logs; Citadel turns it into
+  a short list of findings. *Download* keeps the whole bundle.
+- **adb tunnel** (Owner, tablet in maintenance with wireless debugging): adb and scrcpy from
+  a PC anywhere. *Open a tunnel* gives a token, shown once; on the PC:
+  ```
+  lvs-installer adb-tunnel --citadel https://citadel.example.org --token lvt_… --scrcpy
+  ```
+- **Screenshot** (*Actions*): a picture of the screen, kept in the tablet's history.
+
+## 8. On site: technician PIN and maintenance
+
+Outside maintenance the tablet is protected: no factory reset, no installs, no changes to
+date, language, accounts or system settings, USB only for charging.
+
+- **Technician PIN.** Set it in *Settings → Control → Technician PIN* (per tablet). It reaches
+  the tablet only as a hash. After 5 wrong tries the tablet makes you wait before it asks again.
+- **Maintenance** lifts the protections for a while: 15 minutes, 1 hour, 1 day, or until it
+  is ended; optionally with USB debugging.
+  - **On the tablet**: open **LVS Sentinel** (or the *LVS* quick settings tile) →
+    *Start maintenance* → PIN.
+  - **From Citadel**: *Settings → Control → Maintenance*.
+  - It ends at the set time, with *End* in the tablet's notification, or from Citadel.
+
+## 9. Revoking and unlocking
+
+**Revoke** (*License → Danger zone*): at its next contact the tablet locks into a full-screen
+lock showing its number, and stays locked offline and after restarts. While it is locked it
+contacts Citadel every minute.
+
+**Unlock**, in one of three ways:
+- **Online**: *Unlock* on the license's page; the tablet unlocks within a minute.
+- **QR code**: the license's page shows an unlock QR code; on the tablet, *Unlock with QR*.
+- **Code**: the 12-character code on the same page, typed on the tablet with *Enter the code*.
+  Works without network.
+
+## 10. Users and sessions
+
+- **Roles**: one **Owner**, any number of **Admins** (§2). *Administration → Users* adds an
+  Admin with a temporary password to hand over, and can reset a password or the second
+  factor, disable, delete or sign out a user.
+- **Sessions** (*Your account → Active sessions*): where you are signed in, with browser,
+  address, how and when. End a session you do not recognise, or *Sign out everywhere else*,
+  then change your password. Ending a session also closes a terminal or remote screen it had
+  open.
+- **Log** (*Log*): every action, sign-ins included, by category, user and tablet, with search.
+- **The Owner's password cannot be reset from outside Citadel.** Give the Owner a passkey as
+  well as the password, and keep the password in a password manager.
+
+## 11. Backups
+
+- **Every night** around 03:00 Citadel writes an encrypted backup to `data/backups/` and
+  checks it by reading it back. *Administration → Backup* sets how many to keep (default 7)
+  and lets you make one now and download it. **Copy that folder off the server** with your
+  own tools: a backup on the same disk does not survive the disk.
+- **The passphrase** opens every backup and cannot be recovered: keep it outside Citadel,
+  in a password manager.
+- A backup holds licenses, users, the instance key, apps, wallpapers and screenshots. It
+  does not hold LvOS releases and built images: copy the releases again, then rebuild.
+- **Restore on a new server**: start an empty Citadel, choose *From a backup* in the first
+  setup, upload the file and type the passphrase. The instance key comes back with it, so
+  the tablets keep trusting Citadel: point the domain at the new server and they reconnect
+  on their own. *Test a backup* checks that a file opens, without touching anything.
+
+## 12. When something does not work
+
+| What you see | What to do |
+|---|---|
+| Tablet offline | Check its Wi-Fi on site. It catches up by itself when it is back: commands wait. |
+| Commands always take about 5 minutes while the tablet is online | The live channel is not getting through: the reverse proxy lacks WebSocket support ([README](../README.md#deploy)). |
+| Remote screen, files or terminal do not connect | Same cause: WebSockets in the reverse proxy. |
+| A Wi-Fi change was *rolled back* | The tablet could not reach Citadel with the new settings for 10 minutes and went back to the old ones, as designed. |
+| The tablet asks for the license again after a reset | Issue a new activation code (§4). |
+| A build failed | The message is on the build; often the release folder is incomplete or LVS Sentinel is missing from **Apps**. |
+| *Administration → Instance* shows a red check | `/healthz` answers 503 too: database, instance key, background jobs or disk space. Under 5 GB free the disk shows as low, still working. |

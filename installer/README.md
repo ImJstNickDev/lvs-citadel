@@ -35,7 +35,7 @@ adb connect 127.0.0.1:15555        # in another terminal
 ```
 
 adb to a tablet anywhere, through Citadel: the Owner opens a tunnel on the license page
-(Terminal tab; the tablet must be in maintenance with wireless debugging) and gets the token,
+(Assistance tab; the tablet must be in maintenance with wireless debugging) and gets the token,
 shown once (also accepted from `LVS_TUNNEL_TOKEN`). The installer listens on
 `127.0.0.1:15555` (`--listen` to change it; not 5555, which adb scans for emulators) and
 carries each adb connection over a WebSocket to Citadel, which relays it to the tablet's

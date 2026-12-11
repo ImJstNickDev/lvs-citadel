@@ -10,7 +10,7 @@ Issue licenses, build a ready-to-flash OS image for every device, and manage the
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](#status)
 [![Container: ghcr.io](https://img.shields.io/badge/container-ghcr.io-2496ED.svg?logo=docker&logoColor=white)](https://github.com/ImJstNickDev/lvs-citadel/pkgs/container/lvs-citadel)
 
-[Design](docs/design.md) · [Protocol](docs/protocol.md) · [Deploy](#deploy) · [Device agent: LVS Sentinel](https://github.com/ImJstNickDev/lvs-sentinel)
+[Guide](docs/guide.md) · [Guida](docs/guida.md) · [Deploy](#deploy) · [Design](docs/design.md) · [Protocol](docs/protocol.md) · [Device agent: LVS Sentinel](https://github.com/ImJstNickDev/lvs-sentinel)
 
 </div>
 
@@ -147,6 +147,10 @@ them; they catch up at their next check-in. `citadel backup [--verify FILE]` wor
 command line too (passphrase from `CITADEL_BACKUP_PASSPHRASE` or asked).
 
 ### First run
+
+The [administrator's guide](docs/guide.md) ([italiano](docs/guida.md)) covers everyday use:
+installing a tablet, the fleet, assistance, maintenance, revocation, users and backups.
+
 
 1. `docker compose up -d`, then `docker compose logs web`: Citadel prints a **one-time
    setup code** (a new one at every start until the Owner exists).
