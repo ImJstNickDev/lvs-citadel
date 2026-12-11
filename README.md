@@ -15,11 +15,11 @@ Issue licenses, build a ready-to-flash OS image for every device, and manage the
 </div>
 
 > [!WARNING]
-> **Alpha.** Release 0.3 issues licenses, builds a flashable image for every tablet and
-> activates it: printable license QR codes, per-license OS images (`.lvsimg`) flashed with
-> [`lvs-installer`](installer/), signed activation and check-ins from
-> [LVS Sentinel](https://github.com/ImJstNickDev/lvs-sentinel), live device status. Revocation
-> and remote commands arrive in the next milestones — see [Status](#status).
+> **Alpha.** The main branch covers milestones M1–M7: licenses and per-tablet OS images,
+> activation, revocation and unlock, kiosk and maintenance, remote commands and apps,
+> diagnostics, remote screen, files and shell, backups. It is tested on one reference
+> tablet; the last published image is 0.2, the first release with all of it comes with M8 —
+> see [Status](#status).
 
 ## What it does
 
@@ -79,8 +79,13 @@ flowchart LR
 | M0 | Prototypes on the device (device owner, setup wizard step, delta images) | done |
 | M1 | Skeleton: Docker image, first-run wizard, Owner/Admin, TOTP, passkeys, audit log | 0.1 |
 | M2 | Licenses and QR codes, signed protocol ([docs/protocol.md](docs/protocol.md)), Sentinel activation and check-in, device status | **0.2** |
-| M3 | Per-license image builds, `.lvsimg`, `lvs-installer`, device profile; end-to-end on a fresh tablet | **0.3** (fresh-install run in progress) |
-| M4–M8 | Revocation and unlock, kiosk and maintenance, apps, diagnostics, shell | planned |
+| M3 | Per-license image builds, `.lvsimg`, `lvs-installer`, device profile; end-to-end on a fresh tablet | done (main) |
+| M4 | Revocation lock and unlock: online, signed QR code, one-time code | done (main) |
+| M5 | Kiosk, maintenance with the technician PIN, system commands | done (main) |
+| M6 | Apps from the catalogue, Sentinel self-update | done (main) |
+| M7 | Live channel, diagnostics, logs, screenshots, remote shell, adb tunnel | done (main) |
+| — | Backup and restore, single process and `/healthz`, stackshot, remote screen, file manager, labels and actions on many tablets, sessions, search, first steps, browser tests | done (main) |
+| M8 | Polish, user documentation, first release with all of the above | next |
 
 ## Deploy
 
@@ -108,7 +113,12 @@ networks:
     external: true
 ```
 
-In the reverse proxy, point your domain at `http://web:8000` (WebSockets not needed).
+In the reverse proxy, point your domain at `http://web:8000` and **turn on WebSocket
+support** (in Nginx Proxy Manager: *Websockets Support*). Tablets keep a live channel open
+(`/api/v1/live`), and the remote screen, file manager, terminal and adb tunnel are
+WebSockets too; without it tablets fall back to check-ins every 5 minutes and those pages
+do not connect. Keep the proxy's read timeout above 60 s. Run one replica only: live channels, terminals and
+tunnels live in the memory of the single `web` process.
 
 Data lives in **bind mounts** under `./data/`: `db/` (database), `keys/` (instance key), `os/`
 (OS releases), `apps/` (APK catalogue), `branding/` (wallpaper templates), `builds/`
@@ -172,7 +182,9 @@ activate a license again (after a reset or on a replacement tablet), issue a new
 At the first boot Android's setup asks for the license QR code; when setup ends, Sentinel
 applies the release's device profile (settings, Home, wallpapers, apps, disabled packages).
 
-Upgrading from 0.3: the `worker` service is gone — image builds and backups run inside
+Upgrading from 0.3 (and from earlier builds of main): database migrations run by themselves at
+start. Sessions opened before the update show "Unknown browser" until they are renewed.
+The reverse proxy now needs WebSocket support (see [Deploy](#deploy)). The `worker` service is gone — image builds and backups run inside
 `web`. Remove `worker` (and the `internal` network) from your `compose.yaml`; if you leave it,
 it only logs that it is no longer needed and idles.
 
@@ -187,10 +199,13 @@ existed before, so nothing needs to be redone.
 
 | Role | Can do |
 |---|---|
-| **Owner** | Everything, including users and instance settings |
-| **Admin** | Everything except instance administration |
+| **Owner** | Everything, including users, instance settings, backups, the terminal and adb tunnels |
+| **Admin** | Everything else: licenses, images, apps, commands, remote screen, files, stackshots |
 
-Passwords are hashed with Argon2id. TOTP and passkeys are available to every user.
+Passwords are hashed with Argon2id. TOTP and passkeys are available to every user. Every
+user sees their active sessions (*Your account*) and can end them; the Owner can sign an
+Admin out everywhere. Every action goes in the audit log, every line typed in a terminal
+included.
 
 ## Development
 
