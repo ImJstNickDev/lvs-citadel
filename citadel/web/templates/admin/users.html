@@ -17,7 +17,7 @@
 </section>
 {% endif %}
 <section class="card">
-  <table class="table">
+  <div class="table-wrap"><table class="table">
     <thead><tr><th>{{ t('user.username') }}</th><th>{{ t('admin.role') }}</th><th>{{ t('admin.second_factor') }}</th><th>{{ t('common.status') }}</th><th>{{ t('admin.sessions') }}</th><th>{{ t('common.created') }}</th><th></th></tr></thead>
     <tbody>
     {% for u in users %}
@@ -41,7 +41,7 @@
     </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 <section class="card">
   <h2>{{ t('admin.add_admin') }}</h2>

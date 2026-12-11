@@ -31,7 +31,7 @@
   <section class="card">
     {% if releases %}
     <div class="table-wrap">
-    <table class="table">
+    <div class="table-wrap"><table class="table">
       <thead><tr><th>{{ t('image.release') }}</th><th>{{ t('image.device') }}</th><th>{{ t('image.partitions') }}</th><th>{{ t('image.base_archive') }}</th><th></th></tr></thead>
       <tbody>
       {% for r in releases %}{% set base = bases[r.name][0] if bases[r.name] else None %}
@@ -48,7 +48,7 @@
       </tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
     </div>
     {% else %}
     <div class="empty">{{ icon('layers') }}<p>{{ t('image.no_releases') }}</p></div>

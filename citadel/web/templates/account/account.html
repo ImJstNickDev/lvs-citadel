@@ -57,7 +57,7 @@
     <h2>{{ t('account.passkeys') }}</h2>
     <p class="muted">{{ t('account.passkeys_help') }}</p>
     {% if passkeys %}
-    <table class="table">
+    <div class="table-wrap"><table class="table">
       <thead><tr><th>{{ t('common.name') }}</th><th>{{ t('common.created') }}</th><th>{{ t('account.last_used') }}</th><th></th></tr></thead>
       <tbody>
       {% for p in passkeys %}
@@ -66,7 +66,7 @@
           <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link danger-text" type="submit">{{ t('common.remove') }}</button></form></td></tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
     {% endif %}
     <div class="row" data-passkey-only>
       <input id="passkey-name" maxlength="64" placeholder="{{ t('account.passkey_name') }}">

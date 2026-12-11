@@ -882,12 +882,12 @@ html body dialog.dlg.dlg-wifi { max-width: 620px; }
 .count-pill { font-size: .72rem; font-weight: 560; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px; padding: .05rem .5rem; margin-left: .35rem; vertical-align: middle; }
 .empty-line { color: var(--muted); font-size: .9rem; margin: .2rem 0 0; }
 .steps-list { list-style: none; counter-reset: st; margin: 1rem 0 1.2rem; padding: 0; display: flex; flex-direction: column; gap: 1rem; }
-.steps-list li { counter-increment: st; display: grid; grid-template-columns: 30px 1fr; gap: .15rem .8rem; }
+.steps-list li { counter-increment: st; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: .15rem .8rem; }
 .steps-list li::before { content: counter(st); grid-row: span 3; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
   font-size: .8rem; font-weight: 600; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text-2); }
 .steps-list .copyable { margin-top: .45rem; display: flex; align-items: center; gap: .6rem; justify-content: space-between;
   padding: .45rem .5rem .45rem .8rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
-.steps-list .copyable code { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps-list .copyable code { min-width: 0; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .form-foot.left { justify-content: flex-start; }
 .verify-ok { margin-bottom: 1rem; }
 .strength { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem; margin-top: -.4rem; }
