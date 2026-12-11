@@ -148,5 +148,5 @@ async def setup_finish(request: Request):
     ensure_key(request.app.state.cfg.keys_dir)
     response = RedirectResponse("/", status_code=303)
     response.delete_cookie(SETUP_COOKIE, path="/setup")
-    deps.create_session(request, response, owner["id"])
+    deps.create_session(request, response, owner["id"], method="setup")
     return response

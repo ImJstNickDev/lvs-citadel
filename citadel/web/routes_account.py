@@ -1,4 +1,6 @@
-"""The signed-in user's account: password, TOTP, passkeys, language."""
+"""The signed-in user's account: password, TOTP, passkeys, sessions, language."""
+import re
+
 import segno
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -21,7 +23,35 @@ def _page(request: Request, status: int = 200, **ctx):
     if u["totp_secret"] and not u["totp_enabled"]:
         uri = totp_uri(u["totp_secret"], u["username"], db.get_setting(c, "instance_name") or "LVS Citadel")
         totp_qr = segno.make(uri, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
-    return deps.render(request, "account/account.html", status=status, passkeys=keys, totp_qr=totp_qr, **ctx)
+    return deps.render(request, "account/account.html", status=status, passkeys=keys, totp_qr=totp_qr,
+                       sessions=sessions_of(c, u["id"], u["sid"]), **ctx)
+
+
+_BROWSERS = (("Edg/", "Edge"), ("OPR/", "Opera"), ("SamsungBrowser/", "Samsung Internet"), ("Firefox/", "Firefox"),
+             ("FxiOS/", "Firefox"), ("CriOS/", "Chrome"), ("Chrome/", "Chrome"), ("Version/", "Safari"))
+_SYSTEMS = (("Android", "Android"), ("iPhone", "iOS"), ("iPad", "iPadOS"), ("Windows", "Windows"), ("CrOS", "ChromeOS"),
+            ("Mac OS X", "macOS"), ("Macintosh", "macOS"), ("Linux", "Linux"))
+
+
+def describe(ua: str | None) -> dict:
+    """Browser, system and kind of device from a User-Agent, for people to recognise a session."""
+    ua = ua or ""
+    browser = next((f"{name} {m.group(1)}" for token, name in _BROWSERS
+                    if (m := re.search(re.escape(token) + r"(\d+)", ua))), "")
+    system = next((name for token, name in _SYSTEMS if token in ua), "")
+    mobile = any(k in ua for k in ("Mobile", "iPhone", "Android"))
+    return {"browser": browser, "system": system, "mobile": mobile}
+
+
+def sessions_of(c, user_id: int, current: str | None) -> list[dict]:
+    rows = c.execute("""SELECT sid, ip, user_agent, method, created_at, last_seen FROM sessions
+                        WHERE user_id = ? AND NOT mfa_pending AND expires_at >= ? ORDER BY last_seen DESC""",
+                     (user_id, db.now())).fetchall()
+    t = db.now()
+    out = [{**dict(r), **describe(r["user_agent"]), "current": r["sid"] == current,
+            "active": r["sid"] == current or t - (r["last_seen"] or 0) < 600} for r in rows]
+    out.sort(key=lambda s: not s["current"])                   # this one first
+    return out
 
 
 def _back(anchor: str = "") -> RedirectResponse:
@@ -49,6 +79,32 @@ async def change_password(request: Request):
     c.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?", (u["id"], u["token_hash"]))
     db.audit(c, "account.password", user=u, ip=deps.client_ip(request))
     return RedirectResponse("/account?notice=account.password_changed", status_code=303)
+
+
+@router.post("/account/sessions/{sid}/end")
+async def session_end(request: Request, sid: str):
+    """Signs out one of the user's other sessions (this one signs out with the usual button)."""
+    u = deps.user(request)
+    await deps.form(request)
+    c = deps.conn(request)
+    row = c.execute("SELECT ip, user_agent FROM sessions WHERE sid = ? AND user_id = ?", (sid, u["id"])).fetchone()
+    if row is None or sid == u["sid"]:
+        raise HTTPException(status_code=404)
+    c.execute("DELETE FROM sessions WHERE sid = ?", (sid,))
+    d = describe(row["user_agent"])
+    db.audit(c, "account.session_ended", user=u, detail=" · ".join(x for x in (d["browser"], d["system"], row["ip"]) if x),
+             ip=deps.client_ip(request))
+    return RedirectResponse("/account?notice=account.session_ended#sessions", status_code=303)
+
+
+@router.post("/account/sessions/end-others")
+async def sessions_end_others(request: Request):
+    u = deps.user(request)
+    await deps.form(request)
+    c = deps.conn(request)
+    n = c.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?", (u["id"], u["token_hash"])).rowcount
+    db.audit(c, "account.sessions_ended", user=u, detail=str(n), ip=deps.client_ip(request))
+    return RedirectResponse("/account?notice=account.sessions_ended#sessions", status_code=303)
 
 
 @router.post("/account/totp/start")

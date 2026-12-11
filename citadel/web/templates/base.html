@@ -18,6 +18,7 @@
     <span class="word">Citadel</span>
   </a>
   <p class="instance" title="{{ instance_name }}">{{ instance_name }}</p>
+  <button type="button" class="side-search" data-palette-open aria-keyshortcuts="Control+K Meta+K">{{ icon('search') }}<span>{{ t('search.button') }}</span><kbd data-mod-key>Ctrl K</kbd></button>
   <nav class="nav" aria-label="{{ t('nav.main') }}">
     {% for href, key, ic in [('/', 'dashboard', 'dashboard'), ('/devices', 'devices', 'tablet'), ('/licenses', 'licenses', 'key'),
                              ('/images', 'images', 'layers'), ('/apps', 'apps', 'package'), ('/logs', 'audit', 'log')] %}
@@ -53,6 +54,19 @@
 </main>
 {% if not user %}<footer>LVS Citadel {{ version }} · AGPL-3.0</footer>{% endif %}
 
+{% if user %}
+<dialog id="palette" class="dlg dlg-palette" aria-label="{{ t('search.title') }}" data-url="/search" data-t-none="{{ t('search.none') }}" data-t-error="{{ t('search.error') }}" data-t-recent="{{ t('search.recent') }}">
+  <div class="dlg-box">
+    <label class="palette-input">{{ icon('search') }}<span class="sr">{{ t('search.title') }}</span>
+      <input type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="{{ t('search.placeholder') }}">
+      <kbd>Esc</kbd></label>
+    <div class="palette-list" id="palette-list" role="listbox"></div>
+    <footer class="palette-foot faint small"><span><kbd>↑</kbd><kbd>↓</kbd> {{ t('search.hint_move') }}</span><span><kbd>↵</kbd> {{ t('search.hint_open') }}</span><span><kbd data-mod-key>Ctrl</kbd><kbd>↵</kbd> {{ t('search.hint_tab') }}</span></footer>
+    {% for ic in ['tablet', 'key', 'tag', 'package', 'user', 'search', 'plus', 'shield', 'dashboard', 'layers', 'log', 'settings', 'archive', 'next'] %}<template data-icon="{{ ic }}">{{ icon(ic) }}</template>{% endfor %}
+  </div>
+</dialog>
+{% endif %}
+
 <dialog id="confirm-dialog" class="dlg dlg-confirm" aria-labelledby="confirm-title">
   <div class="dlg-box">
     <div class="confirm-mark">{{ icon('alert') }}</div>
@@ -85,6 +99,7 @@
 <script src="/static/combo.js?v={{ asset_v }}"></script>
 <script src="/static/live.js?v={{ asset_v }}"></script>
 <script src="/static/ui.js?v={{ asset_v }}"></script>
+{% if user %}<script src="/static/palette.js?v={{ asset_v }}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

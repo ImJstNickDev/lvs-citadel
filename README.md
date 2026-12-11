@@ -46,6 +46,10 @@ device-owner agent that checks in with Citadel.
   Wi-Fi, time zone, app install or removal, kiosk, maintenance). One confirmation shows how
   many tablets it reaches; a page follows it tablet by tablet, and offline ones get it when
   they reconnect.
+- **Accounts and navigation.** Passkeys and TOTP, active sessions per user (browser,
+  address, how they signed in) that can be ended one by one or all at once — open terminals
+  and remote screens close with them — global search with Ctrl+K, and a first-steps
+  checklist on the dashboard for a new instance.
 - **Signed everything.** Every command and license state is signed by the instance key
   with a monotonic sequence number. A hijacked domain cannot command your devices.
 

@@ -137,9 +137,9 @@ def create_app(cfg: config_mod.Config | None = None) -> FastAPI:
             return deps.render(request, "error.html", status=exc.status_code, code=exc.status_code)
         return PlainTextResponse(str(exc.detail), status_code=exc.status_code)
 
-    from citadel.web import (routes_account, routes_admin, routes_api, routes_auth, routes_fleet, routes_images,
+    from citadel.web import (routes_account, routes_admin, routes_api, routes_auth, routes_fleet, routes_images, routes_search,
                              routes_licenses, routes_main, routes_setup)
-    for module in (routes_setup, routes_auth, routes_account, routes_admin, routes_licenses, routes_fleet, routes_images,
+    for module in (routes_setup, routes_auth, routes_account, routes_admin, routes_licenses, routes_fleet, routes_search, routes_images,
                    routes_api, routes_main):
         app.include_router(module.router)
     return app

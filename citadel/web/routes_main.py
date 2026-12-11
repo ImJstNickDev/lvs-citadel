@@ -28,7 +28,7 @@ async def dashboard(request: Request):
     # sign-ins would flood it: they stay in the log (category "access")
     entries = [e for e in logs.grouped(logs.entries(c, logs.Filters(), limit=40)[0]) if e["category"] != "access"][:10]
     builds = c.execute("SELECT state, COUNT(*) FROM builds GROUP BY state").fetchall()
-    return deps.render(request, "dashboard.html",
+    return deps.render(request, "dashboard.html", first_steps=first_steps(c, deps.user(request), rows),
                        devices_total=len(activated),
                        devices_online=sum(1 for i in tablets if i["online"]),
                        tablets=tablets[:8],
@@ -41,6 +41,39 @@ async def dashboard(request: Request):
                        public_url=db.get_setting(c, "public_url"),
                        key_fingerprint=fingerprint(request.app.state.cfg.keys_dir),
                        live_count=live.count(), entries=entries)
+
+
+def first_steps(c, u, rows) -> dict | None:
+    """The first-steps checklist on the dashboard: what a new instance still needs, each step
+    with where to do it. None once everything is done, or after the user hid it."""
+    if db.get_setting(c, f"first_steps_hidden:{u['id']}"):
+        return None
+    done_build = lambda kind: c.execute("SELECT 1 FROM builds WHERE kind = ? AND state = 'done' LIMIT 1", (kind,)).fetchone()
+    first = rows[0]["number"] if rows else None
+    lic = f"/licenses/{first}" if first else "/licenses?new=1"
+    second = bool(u["totp_enabled"]) or bool(c.execute("SELECT 1 FROM passkeys WHERE user_id = ?", (u["id"],)).fetchone())
+    steps = [("base", "/images", bool(done_build("base"))),
+             ("license", "/licenses?new=1", bool(rows)),
+             ("image", lic + "#license" if first else lic, bool(done_build("license"))),
+             ("activate", lic + "#activation" if first else lic, any(r["activated_at"] for r in rows)),
+             ("secure", "/account#passkeys", second)]
+    if u["role"] == "owner":
+        steps.append(("backup", "/admin/backup", bool(db.get_setting(c, "backup_key"))))
+    items = [{"key": k, "url": url, "done": ok} for k, url, ok in steps]
+    n = sum(1 for i in items if i["done"])
+    if n == len(items):
+        return None
+    nxt = next(i for i in items if not i["done"])
+    nxt["next"] = True
+    return {"items": items, "done": n, "total": len(items)}
+
+
+@router.post("/first-steps/hide")
+async def first_steps_hide(request: Request):
+    u = deps.user(request)
+    await deps.form(request)
+    db.set_setting(deps.conn(request), f"first_steps_hidden:{u['id']}", "1")
+    return RedirectResponse("/", status_code=303)
 
 
 @router.get("/logs")

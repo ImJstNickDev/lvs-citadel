@@ -207,6 +207,16 @@ MIGRATIONS = [
         PRIMARY KEY (batch, license)
     );
     """,
+    # 13: sessions shown to their user (device, place, how), revocable one by one
+    """
+    ALTER TABLE sessions ADD COLUMN sid TEXT;
+    ALTER TABLE sessions ADD COLUMN ip TEXT;
+    ALTER TABLE sessions ADD COLUMN user_agent TEXT;
+    ALTER TABLE sessions ADD COLUMN method TEXT;
+    ALTER TABLE sessions ADD COLUMN last_seen INTEGER;
+    UPDATE sessions SET sid = lower(hex(randomblob(9))), last_seen = created_at;
+    CREATE UNIQUE INDEX sessions_sid ON sessions (sid);
+    """,
 ]
 
 

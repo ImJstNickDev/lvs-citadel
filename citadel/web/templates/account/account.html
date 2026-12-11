@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ t('account.title') }}{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -89,5 +90,36 @@
     </form>
   </section>
 </div>
+
+<section class="card" id="sessions">
+  <div class="card-head">
+    <h2>{{ icon('shield') }} {{ t('account.sessions') }}</h2>
+    {% if sessions | length > 1 %}
+    <form method="post" action="/account/sessions/end-others" class="inline" data-confirm="{{ t('account.sessions_end_others_q', n=sessions | length - 1) }}" data-confirm-ok="{{ t('account.sessions_end_others') }}" data-danger>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="secondary small">{{ icon('logout') }} {{ t('account.sessions_end_others') }}</button>
+    </form>
+    {% endif %}
+  </div>
+  <p class="muted small">{{ t('account.sessions_help') }}</p>
+  <ul class="session-list">
+    {% for s in sessions %}
+    <li class="{{ 'current' if s.current }}">
+      <span class="session-ico">{{ icon('phone' if s.mobile else 'monitor') }}</span>
+      <span class="session-what">
+        <strong>{{ s.browser or t('account.session_unknown') }}{% if s.system %} · {{ s.system }}{% endif %}{% if s.current %} <span class="badge ok">{{ t('account.session_this') }}</span>{% endif %}</strong>
+        <span class="muted small">{% if s.ip %}{{ s.ip }} · {% endif %}{% if s.method %}{{ t('account.method_' ~ (s.method | replace('+', '_'))) }} · {% endif %}{{ t('account.session_since', at=s.created_at | ts) }}</span>
+      </span>
+      <span class="session-seen small {{ 'ok-text' if s.active else 'faint' }}">{{ t('account.session_active') if s.active else s.last_seen | ago(t) }}</span>
+      {% if not s.current %}
+      <form method="post" action="/account/sessions/{{ s.sid }}/end" class="inline" data-confirm="{{ t('account.session_end_q') }}" data-confirm-ok="{{ t('account.session_end') }}" data-danger>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="ghost small">{{ icon('logout') }} {{ t('account.session_end') }}</button>
+      </form>
+      {% else %}<span></span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
 {% endblock %}
 {% block scripts %}<script src="/static/passkeys.js?v={{ asset_v }}"></script>{% endblock %}

@@ -18,7 +18,7 @@
 {% endif %}
 <section class="card">
   <table class="table">
-    <thead><tr><th>{{ t('user.username') }}</th><th>{{ t('admin.role') }}</th><th>{{ t('admin.second_factor') }}</th><th>{{ t('common.status') }}</th><th>{{ t('common.created') }}</th><th></th></tr></thead>
+    <thead><tr><th>{{ t('user.username') }}</th><th>{{ t('admin.role') }}</th><th>{{ t('admin.second_factor') }}</th><th>{{ t('common.status') }}</th><th>{{ t('admin.sessions') }}</th><th>{{ t('common.created') }}</th><th></th></tr></thead>
     <tbody>
     {% for u in users %}
     <tr>
@@ -26,10 +26,11 @@
       <td><span class="badge">{{ t('role.' ~ u.role) }}</span></td>
       <td>{% if u.totp_enabled %}TOTP {% endif %}{% if u.passkey_count %}{{ t('admin.passkeys_n', n=u.passkey_count) }}{% endif %}{% if not u.totp_enabled and not u.passkey_count %}—{% endif %}</td>
       <td>{% if u.disabled %}<span class="badge danger">{{ t('admin.disabled') }}</span>{% else %}<span class="badge ok">{{ t('admin.active') }}</span>{% endif %}</td>
+      <td class="nowrap">{% if u.session_count %}{{ t('admin.sessions_n', n=u.session_count) }}<br><span class="muted small">{{ t('admin.last_active', ago=u.last_active | ago(t)) }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
       <td class="nowrap">{{ u.created_at | ts }}</td>
       <td class="actions">
         {% if u.role != 'owner' %}
-        {% for action in (['enable'] if u.disabled else ['disable']) + ['reset-password', 'reset-2fa', 'delete'] %}
+        {% for action in (['enable'] if u.disabled else ['disable']) + (['sign-out'] if u.session_count else []) + ['reset-password', 'reset-2fa', 'delete'] %}
         <form method="post" action="/admin/users/{{ u.id }}/{{ action }}" class="inline">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button type="submit" class="link {{ 'danger-text' if action in ['delete', 'disable'] }}">{{ t('admin.action.' ~ action) }}</button>

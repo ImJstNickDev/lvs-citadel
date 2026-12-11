@@ -71,7 +71,7 @@ async def totp(request: Request):
     response = RedirectResponse(nxt, status_code=303)
     user_id = s["id"]
     deps.end_session(request, response)            # rotate the token after the second factor
-    deps.create_session(request, response, user_id)
+    deps.create_session(request, response, user_id, method="password+totp")
     db.audit(c, "login", user=s, detail="password+totp", ip=deps.client_ip(request))
     return response
 
@@ -113,6 +113,6 @@ async def passkey_login_verify(request: Request):
     clear_failures(c, key)
     response = JSONResponse({"redirect": deps.safe_next(payload.get("next"))})
     deps.end_session(request, response)
-    deps.create_session(request, response, user["id"])
+    deps.create_session(request, response, user["id"], method="passkey")
     db.audit(c, "login", user=user, detail=f"passkey:{row['name']}", ip=deps.client_ip(request))
     return response

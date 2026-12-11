@@ -1,4 +1,6 @@
 """Request helpers: database, sessions, roles, CSRF and template rendering."""
+import asyncio
+import secrets
 import sqlite3
 import zlib
 from datetime import datetime
@@ -10,7 +12,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from citadel import __version__
-from citadel.db import get_setting, now
+from citadel.db import connect as db_connect, get_setting, now
 from citadel.i18n import LANGS, pick_locale, translator, known
 from citadel.security import new_token, token_hash
 
@@ -114,12 +116,16 @@ def public_origin(request: Request) -> str:
 
 # --- sessions -------------------------------------------------------------------------
 
-def create_session(request: Request, response, user_id: int, mfa_pending: bool = False) -> None:
+def create_session(request: Request, response, user_id: int, mfa_pending: bool = False, method: str = "password") -> None:
+    """A new session; method says how the user signed in (password, password+totp, passkey, setup),
+    shown with its browser and address on the account page."""
     token = new_token()
     t = now()
     conn(request).execute(
-        "INSERT INTO sessions (token_hash, user_id, csrf, mfa_pending, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (token_hash(token), user_id, new_token(), int(mfa_pending), t, t + SESSION_TTL),
+        """INSERT INTO sessions (token_hash, user_id, csrf, mfa_pending, created_at, expires_at, sid, ip, user_agent,
+                                 method, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (token_hash(token), user_id, new_token(), int(mfa_pending), t, t + SESSION_TTL, secrets.token_hex(9),
+         client_ip(request), (request.headers.get("user-agent") or "")[:400], method, t),
     )
     response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=secure(request),
                         max_age=SESSION_TTL, path="/")
@@ -142,7 +148,7 @@ def session(request: Request):
         c = conn(request)
         t = now()
         row = c.execute(
-            """SELECT s.token_hash, s.csrf, s.mfa_pending, s.expires_at, u.* FROM sessions s
+            """SELECT s.token_hash, s.sid, s.csrf, s.mfa_pending, s.expires_at, u.* FROM sessions s
                JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?""",
             (token_hash(token),),
         ).fetchone()
@@ -150,9 +156,26 @@ def session(request: Request):
             c.execute("DELETE FROM sessions WHERE token_hash = ?", (row["token_hash"],))
             row = None
         elif row and row["expires_at"] - t < SESSION_TTL - 300:   # renew at most every 5 min
-            c.execute("UPDATE sessions SET expires_at = ? WHERE token_hash = ?", (t + SESSION_TTL, row["token_hash"]))
+            c.execute("UPDATE sessions SET expires_at = ?, last_seen = ?, ip = ? WHERE token_hash = ?",
+                      (t + SESSION_TTL, t, client_ip(request), row["token_hash"]))
     request.state.session = row
     return row
+
+
+async def session_gone(db_path, token: str, every: float = 5) -> None:
+    """Returns once the session is revoked, expired or its user disabled: open terminals and
+    remote screens race this and close, so a revoked session cannot keep them."""
+    while True:
+        await asyncio.sleep(every)
+        c = db_connect(db_path)
+        try:
+            alive = c.execute("""SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+                                 WHERE s.token_hash = ? AND s.expires_at >= ? AND NOT u.disabled""",
+                              (token, now())).fetchone()
+        finally:
+            c.close()
+        if not alive:
+            return
 
 
 def user(request: Request):

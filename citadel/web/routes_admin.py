@@ -14,13 +14,16 @@ from citadel.web import deps, health
 from citadel.web.routes_setup import _valid_url
 
 router = APIRouter(prefix="/admin")
-ACTIONS = {"disable", "enable", "delete", "reset-password", "reset-2fa"}
+ACTIONS = {"disable", "enable", "delete", "reset-password", "reset-2fa", "sign-out"}
 
 
 def _users_page(request: Request, status: int = 200, **ctx):
     rows = deps.conn(request).execute(
-        """SELECT u.*, (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkey_count
-           FROM users u ORDER BY u.role DESC, u.username""").fetchall()
+        """SELECT u.*, (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkey_count,
+                  (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND NOT s.mfa_pending AND s.expires_at >= ?)
+                    AS session_count,
+                  (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id AND NOT s.mfa_pending) AS last_active
+           FROM users u ORDER BY u.role DESC, u.username""", (db.now(),)).fetchall()
     return deps.render(request, "admin/users.html", status=status, users=rows, **ctx)
 
 
@@ -70,7 +73,7 @@ async def user_action(request: Request, user_id: int, action: str):
     elif action == "reset-2fa":
         c.execute("UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?", (user_id,))
         c.execute("DELETE FROM passkeys WHERE user_id = ?", (user_id,))
-    if action in ("disable", "delete", "reset-password", "reset-2fa"):
+    if action in ("disable", "delete", "reset-password", "reset-2fa", "sign-out"):
         c.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
     db.audit(c, f"user.{action}", user=me, target=target["username"], ip=deps.client_ip(request))
     if temp:

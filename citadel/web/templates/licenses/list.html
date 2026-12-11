@@ -16,7 +16,7 @@
 </header>
 {% include "_messages.html" %}
 
-<dialog class="dlg" id="new" aria-labelledby="new-t"{% if error %} data-open-now{% endif %}>
+<dialog class="dlg" id="new" aria-labelledby="new-t"{% if error or request.query_params.get('new') %} data-open-now{% endif %}>
   <div class="dlg-box">
   <header class="dlg-head">
     <span class="dlg-ico">{{ icon('key') }}</span>

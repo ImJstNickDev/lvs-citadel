@@ -135,6 +135,7 @@ async def license_terminal(ws: WebSocket, number: int):
         allowed = u is not None and not u["mfa_pending"] and u["role"] == "owner" and row is not None \
             and row["activated_at"] is not None
         username = u["username"] if u is not None else ""
+        token = u["token_hash"] if u is not None else ""
         ip = ws.client.host if ws.client else None
     finally:
         ws.state.db.close()
@@ -184,7 +185,11 @@ async def license_terminal(ws: WebSocket, number: int):
             m = await w.queue.get()
             await ws.send_json({k: v for k, v in m.items() if k in ("t", "data", "code", "msg")})
 
-    tasks = [asyncio.create_task(from_browser()), asyncio.create_task(to_browser())]
+    async def signed_out():
+        await deps.session_gone(cfg.db_path, token)
+        await ws.send_json({"t": "error", "msg": "session ended"})
+
+    tasks = [asyncio.create_task(from_browser()), asyncio.create_task(to_browser()), asyncio.create_task(signed_out())]
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
@@ -247,6 +252,7 @@ async def screen_socket(ws: WebSocket, number: int):
         row = licenses.get(ws.state.db, number)
         allowed = u is not None and not u["mfa_pending"] and row is not None and row["activated_at"] is not None
         username = u["username"] if u is not None else ""
+        token = u["token_hash"] if u is not None else ""
         ip = ws.client.host if ws.client else None
     finally:
         ws.state.db.close()
@@ -320,7 +326,12 @@ async def screen_socket(ws: WebSocket, number: int):
         m = await w.queue.get()                   # screen_error, or the tablet's live channel dropped
         await ws.send_json({"t": "error", "msg": str(m.get("msg", "error"))[:200]})
 
-    tasks = [asyncio.create_task(from_browser()), asyncio.create_task(to_browser()), asyncio.create_task(from_tablet())]
+    async def signed_out():
+        await deps.session_gone(cfg.db_path, token)
+        await ws.send_json({"t": "error", "msg": "session ended"})
+
+    tasks = [asyncio.create_task(from_browser()), asyncio.create_task(to_browser()), asyncio.create_task(from_tablet()),
+             asyncio.create_task(signed_out())]
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
