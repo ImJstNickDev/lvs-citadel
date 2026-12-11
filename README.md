@@ -15,11 +15,10 @@ Issue licenses, build a ready-to-flash OS image for every device, and manage the
 </div>
 
 > [!WARNING]
-> **Alpha.** The main branch covers milestones M1–M7: licenses and per-tablet OS images,
+> **Alpha.** Release 0.4 covers milestones M1–M8: licenses and per-tablet OS images,
 > activation, revocation and unlock, kiosk and maintenance, remote commands and apps,
 > diagnostics, remote screen, files and shell, backups. It is tested on one reference
-> tablet; the last published image is 0.2, the first release with all of it comes with M8 —
-> see [Status](#status).
+> tablet model (Lenovo TB-8505F) — see [Status](#status).
 
 ## What it does
 
@@ -79,13 +78,13 @@ flowchart LR
 | M0 | Prototypes on the device (device owner, setup wizard step, delta images) | done |
 | M1 | Skeleton: Docker image, first-run wizard, Owner/Admin, TOTP, passkeys, audit log | 0.1 |
 | M2 | Licenses and QR codes, signed protocol ([docs/protocol.md](docs/protocol.md)), Sentinel activation and check-in, device status | **0.2** |
-| M3 | Per-license image builds, `.lvsimg`, `lvs-installer`, device profile; end-to-end on a fresh tablet | done (main) |
-| M4 | Revocation lock and unlock: online, signed QR code, one-time code | done (main) |
-| M5 | Kiosk, maintenance with the technician PIN, system commands | done (main) |
-| M6 | Apps from the catalogue, Sentinel self-update | done (main) |
-| M7 | Live channel, diagnostics, logs, screenshots, remote shell, adb tunnel | done (main) |
-| — | Backup and restore, single process and `/healthz`, stackshot, remote screen, file manager, labels and actions on many tablets, sessions, search, first steps, browser tests | done (main) |
-| M8 | Polish, user documentation, first release with all of the above | next |
+| M3 | Per-license image builds, `.lvsimg`, `lvs-installer`, device profile; end-to-end on a fresh tablet | **0.4** |
+| M4 | Revocation lock and unlock: online, signed QR code, one-time code | **0.4** |
+| M5 | Kiosk, maintenance with the technician PIN, system commands | **0.4** |
+| M6 | Apps from the catalogue, Sentinel self-update | **0.4** |
+| M7 | Live channel, diagnostics, logs, screenshots, remote shell, adb tunnel | **0.4** |
+| — | Backup and restore, single process and `/healthz`, stackshot, remote screen, file manager, labels and actions on many tablets, sessions, search, first steps, browser tests | **0.4** |
+| M8 | Polish, administrator's guide ([EN](docs/guide.md), [IT](docs/guida.md)), release 0.4 | **0.4** |
 
 ## Deploy
 
@@ -96,7 +95,7 @@ It expects an existing reverse proxy (e.g. Nginx Proxy Manager) for TLS. Copy
 ```yaml
 services:
   web:
-    image: ghcr.io/imjstnickdev/lvs-citadel:0.3   # pin a release tag
+    image: ghcr.io/imjstnickdev/lvs-citadel:0.4   # pin a release tag
     command: ["web"]
     restart: unless-stopped
     env_file: .env
@@ -186,14 +185,11 @@ activate a license again (after a reset or on a replacement tablet), issue a new
 At the first boot Android's setup asks for the license QR code; when setup ends, Sentinel
 applies the release's device profile (settings, Home, wallpapers, apps, disabled packages).
 
-Upgrading from 0.3 (and from earlier builds of main): database migrations run by themselves at
+Upgrading to 0.4 (from 0.2, or from builds of main): database migrations run by themselves at
 start. Sessions opened before the update show "Unknown browser" until they are renewed.
 The reverse proxy now needs WebSocket support (see [Deploy](#deploy)). The `worker` service is gone — image builds and backups run inside
 `web`. Remove `worker` (and the `internal` network) from your `compose.yaml`; if you leave it,
 it only logs that it is no longer needed and idles.
-
-Upgrading from 0.2: no action needed (a database migration adds the builds table). The
-worker now needs `debugfs` and `e2fsck`, included in the image.
 
 Upgrading from 0.1: the instance key changes from Ed25519 to ECDSA P-256 (Android 14
 cannot verify Ed25519). The new key is created at the first start of 0.2; no devices

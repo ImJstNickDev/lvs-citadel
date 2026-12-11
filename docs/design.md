@@ -348,4 +348,6 @@ files get fixed timestamps and `E2FSPROGS_FAKE_TIME` pins the superblock write t
 9. Before M8, on Citadel: backup and restore, single process and `/healthz`, stackshot,
    remote screen, file manager, labels and actions on many tablets, sessions, global
    search, first steps, browser tests in CI. — done
-10. **M8** Polish, user documentation, first release.
+10. **M8** Polish, user documentation, first release. — *Citadel 0.4, Sentinel 0.10,
+    lvs-installer 0.4*: administrator's guide in English and Italian; container image, installer
+    binaries and Sentinel APK published as release 0.4.

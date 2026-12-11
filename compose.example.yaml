@@ -4,7 +4,7 @@
 # It joins only the reverse proxy network; nothing publishes host ports.
 services:
   web:
-    image: ghcr.io/imjstnickdev/lvs-citadel:0.3   # pin a release tag
+    image: ghcr.io/imjstnickdev/lvs-citadel:0.4   # pin a release tag
     command: ["web"]
     restart: unless-stopped
     env_file: .env
