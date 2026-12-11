@@ -39,7 +39,7 @@
         <td><strong class="mono">{{ r.name }}</strong>{% if r.notes %}<br><span class="muted small">{{ r.notes }}</span>{% endif %}</td>
         <td>{{ r.device or '—' }}{% if r.product %} <span class="mono small muted">{{ r.product }}</span>{% endif %}</td>
         <td class="mono small">{% if r.problem %}<span class="danger-text">{{ r.problem }}</span>{% else %}{% for p in r.partitions %}{{ p.name }}{% if not loop.last %} · {% endif %}{% endfor %}{% endif %}</td>
-        <td>{% if base %}{% set b = base %}{% include "_build_state.html" %}{% if b.row.state == 'done' %} <a href="/builds/{{ b.row.id }}/download" class="mono small">{{ b.name }}</a> <span class="muted small">{{ b.row.bytes | size }}</span>{% elif b.row.error %} <span class="small danger-text">{{ b.row.error }}</span>{% endif %}{% else %}—{% endif %}</td>
+        <td>{% if base %}{% set b = base %}{% include "_build_state.html" %}{% if b.row.state == 'done' %} <a href="/builds/{{ b.row.id }}/download" class="mono small">{{ b.name }}</a> <span class="muted small">{{ b.row.bytes | size }}</span>{% elif b.row.error %} <span class="small danger-text">{{ b.row.error | errtext(t) }}</span>{% endif %}{% else %}—{% endif %}</td>
         <td class="actions">{% if not r.problem %}
           <form method="post" action="/images/{{ r.name }}/base" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}">

@@ -33,7 +33,7 @@
       <div class="b-main">
         <span class="b-title"><span class="mono">{{ b.row.release }}</span> {% include "_build_state.html" %}</span>
         <span class="b-meta" title="{{ b.apps | join(' · ') }}">#{{ b.row.id }} · {{ b.row.created_at | ts }}{% if b.row.state == 'done' %} · {{ b.row.bytes | size }}{% endif %} · Sentinel {{ b.sentinel or '?' }} · {{ t('image.n_apps', n=b.apps | length) }}</span>
-        {% if b.row.error %}<span class="danger-text small">{{ b.row.error }}</span>{% endif %}
+        {% if b.row.error %}<span class="danger-text small">{{ b.row.error | errtext(t) }}</span>{% endif %}
       </div>
       <div class="b-act">
         {% if b.row.state == 'done' %}<a class="button secondary small" href="/builds/{{ b.row.id }}/download" title="{{ b.name }} · system sha256 {{ b.row.target_sha256 }}">{{ icon('download') }} {{ t('image.download') }}</a>{% endif %}

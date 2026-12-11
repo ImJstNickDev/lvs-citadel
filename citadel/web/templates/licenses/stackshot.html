@@ -17,7 +17,7 @@
 {% if not s %}
 <section class="card">
   {% if cmd.state == 'pending' %}<p>{{ t('stackshot.still_running') }}</p>
-  {% elif cmd.state == 'failed' %}<p class="danger-text">{{ cmd.result or t('stackshot.failed') }}</p>
+  {% elif cmd.state == 'failed' %}<p class="danger-text">{{ cmd.result | errtext(t) or t('stackshot.failed') }}</p>
   {% else %}<p class="muted">{{ t('stackshot.no_bundle') }}</p>{% endif %}
 </section>
 {% else %}

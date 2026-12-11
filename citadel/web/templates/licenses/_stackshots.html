@@ -26,9 +26,9 @@
       {% elif s.state == 'done' %}
       <span class="muted small">{{ t('stackshot.no_bundle') }}</span>
       {% elif s.state == 'expired' %}
-      <span class="muted small">{{ s.error or t('stackshot.expired') }}</span>
+      <span class="muted small">{{ s.error | errtext(t) or t('stackshot.expired') }}</span>
       {% else %}
-      <span class="danger-text small">{{ s.error or t('stackshot.failed') }}</span>
+      <span class="danger-text small">{{ s.error | errtext(t) or t('stackshot.failed') }}</span>
       {% endif %}
     </span>
     <span class="ss-act">

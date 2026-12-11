@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 from citadel import __version__
 from citadel.db import connect as db_connect, get_setting, now
-from citadel.i18n import LANGS, pick_locale, translator, known
+from citadel.i18n import LANGS, known, known_error, pick_locale, translator
 from citadel.security import new_token, token_hash
 
 SESSION_COOKIE = "citadel_session"
@@ -78,6 +78,7 @@ def _ago(t, tr) -> str:
 
 
 templates.env.filters["day"] = _day
+templates.env.filters["errtext"] = known_error
 templates.env.filters["dayname"] = _dayname
 templates.env.filters["ago"] = _ago
 templates.env.filters["hm"] = lambda t: datetime.fromtimestamp(t).strftime("%H:%M") if t else "—"

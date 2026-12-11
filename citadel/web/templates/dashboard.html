@@ -8,7 +8,7 @@
     <h1>{{ instance_name }}</h1>
   </div>
   <div class="actions">
-    <span class="status muted small"><span class="dot {{ 'live' if live_count else '' }}"></span>{{ t('dashboard.live', n=live_count) }}</span>
+    <span class="status muted small"><span class="dot {{ 'live' if live_count else '' }}"></span>{{ t('dashboard.live_1') if live_count == 1 else t('dashboard.live', n=live_count) }}</span>
   </div>
 </header>
 

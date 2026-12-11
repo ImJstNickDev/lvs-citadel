@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 
 import zoneinfo
 
+from citadel.i18n import known_error, translator
 from citadel import commands, db, diagnostics, fleet, licenses, live, logs, remote_files, stackshot, tunnels
 from citadel.imaging import catalog
 from citadel.instance_keys import fingerprint, sign
@@ -936,7 +937,8 @@ async def license_wifi_scan_result(request: Request, number: int, cid: int):
             data = json.loads(r["output"])
         except ValueError:
             data = None
-    return JSONResponse({"state": r["state"], "error": r["result"], "data": data})
+    err = known_error(r["result"], translator(deps.locale(request)))
+    return JSONResponse({"state": r["state"], "error": err, "data": data})
 
 
 @router.post("/licenses/{number}/command/{kind}")
