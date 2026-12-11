@@ -8,13 +8,23 @@
 (() => {
   const DURATION = 180;
 
+  // Focus a field once the dialog has opened, unless a field in it already has the focus
+  // (a quick click or typing must not be moved to another field).
+  function focusLater(d, f, ms) {
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (a && a !== f && d.contains(a) && a.matches('input, textarea, select, [contenteditable]')) return;
+      f.focus();
+    }, ms);
+  }
+
   function open(d, opener) {
     if (!d || d.open) return;
     d._opener = opener || null;
     d.classList.remove('closing');
     d.showModal();
     const f = d.querySelector('[autofocus]');
-    if (f) setTimeout(() => f.focus(), 30);
+    if (f) focusLater(d, f, 30);
     d.dispatchEvent(new CustomEvent('dlg:open', {detail: opener}));
   }
 
@@ -41,7 +51,7 @@
       void target.offsetWidth;
       target.classList.add(back ? 'in-l' : 'in-r');
       const f = target.querySelector('textarea, input:not([type=hidden])');
-      if (f) setTimeout(() => f.focus(), 60);
+      if (f) focusLater(d, f, 60);
     }
   }
   window.lvsDialog = {open, close, step};

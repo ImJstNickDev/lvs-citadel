@@ -71,10 +71,16 @@ def test_global_search(page, site):
 def test_new_license(page, browser):
     label = f"Hall {browser.browser_type.name}"
     page.goto("/licenses")
-    page.locator("[data-dialog=new]").first.click()
+    # open the dialog and click another field at once: the delayed autofocus must leave it alone
+    page.evaluate("""() => { document.querySelector('[data-dialog=new]').click();
+                             document.querySelector('dialog#new input[name=label]').focus(); }""")
     dlg = page.locator("dialog#new")
     expect(dlg).to_be_visible()
+    page.wait_for_timeout(150)
+    expect(page.locator("input[name=label]:focus")).to_have_count(1)
     dlg.locator("input[name=label]").fill(label)
+    expect(dlg.locator("input[name=label]")).to_have_value(label)
+    expect(dlg.locator("input[name=number]")).to_have_value(re.compile(r"^\d+$"))
     dlg.locator("button[type=submit]").click()
     page.wait_for_url(re.compile(r"/licenses/\d+"))
     expect(page.get_by_text(label).first).to_be_visible()
