@@ -21,6 +21,30 @@ jobs:
       - run: pip install -e '.[test]'
       - run: pytest -q
 
+  e2e:
+    name: browser (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e '.[test,e2e]'
+      - run: python -m playwright install --with-deps ${{ matrix.browser }}
+      - run: python -m pytest e2e -q
+        env:
+          E2E_BROWSERS: ${{ matrix.browser }}
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ matrix.browser }}
+          path: e2e-artifacts/
+          if-no-files-found: ignore
+
   installer:
     runs-on: ubuntu-latest
     defaults:

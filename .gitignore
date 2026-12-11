@@ -16,3 +16,4 @@ __pycache__/
 .venv/
 /installer/dist/
 *.egg-info/
+/e2e-artifacts/

@@ -201,6 +201,16 @@ CITADEL_DATA=./data .venv/bin/citadel web     # http://localhost:8000
 docker build -t lvs-citadel:dev .
 ```
 
+Browser tests (`e2e/`) start a real Citadel on a free port and drive it with Playwright in
+Chromium and Firefox: every page, wide and narrow, global search, dialogs, labels and actions
+on a selection, sessions. A console error, an exception or a CSP violation fails the test;
+screenshots of failures go to `e2e-artifacts/`. They run in CI on every push.
+
+```sh
+.venv/bin/pip install -e '.[test,e2e]' && .venv/bin/python -m playwright install chromium firefox
+.venv/bin/python -m pytest e2e                # E2E_BROWSERS=chromium for one browser
+```
+
 Release: push a `vX.Y.Z` tag; GitHub Actions runs the tests and publishes
 `ghcr.io/imjstnickdev/lvs-citadel:X.Y.Z` and `:X.Y` for amd64 and arm64.
 
