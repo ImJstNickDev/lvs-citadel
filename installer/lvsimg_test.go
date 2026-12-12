@@ -79,7 +79,7 @@ func TestOpenPairExtract(t *testing.T) {
 	}
 	defer base.Close()
 	defer dev.Close()
-	files, err := extract(base, dev, t.TempDir(), []string{"vbmeta"})
+	files, err := extract(base, dev, t.TempDir(), []string{"vbmeta"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

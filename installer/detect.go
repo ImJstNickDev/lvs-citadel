@@ -31,6 +31,10 @@ func searchDirs(s *session) []string {
 		if d, err := cacheDir(s.URL); err == nil {
 			dirs = append(dirs, d)
 		}
+	} else if root, err := os.UserCacheDir(); err == nil {
+		// signed out: what was downloaded from any Citadel is still usable
+		subs, _ := filepath.Glob(filepath.Join(root, "lvs-installer", "*"))
+		dirs = append(dirs, subs...)
 	}
 	// the same folder reached two ways counts once
 	seen := map[string]bool{}
@@ -136,7 +140,7 @@ func pickImages(c *common, needBase bool) error {
 				if len(devs) > 0 {
 					fmt.Printf("Citadel has a newer image for license %s (%d): downloading it.\n", license, lic.Image.ID)
 				}
-				base, dev, err := s.fetch(license, "")
+				base, dev, err := s.fetch(license, "", nil)
 				if err != nil {
 					return err
 				}
@@ -181,7 +185,7 @@ func pickImages(c *common, needBase bool) error {
 			if err != nil {
 				return err
 			}
-			if c.base, err = s.download(*remote.Base, dir, "base "+release); err != nil {
+			if c.base, err = s.download(*remote.Base, dir, "base "+release, nil); err != nil {
 				return err
 			}
 		} else {

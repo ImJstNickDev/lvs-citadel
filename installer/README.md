@@ -12,6 +12,15 @@ lvs-installer flash  --base base-2026.12.1.lvsimg --device 0001-1.lvsimg --mode 
 lvs-installer verify --device 0001-1.lvsimg                                         # after boot, USB debugging on
 ```
 
+### Interactive
+
+`lvs-installer` with no command (or `--tui`) starts the interactive installer in the
+terminal: it lists the images found here and, after signing in, the ones on Citadel; asks
+whether to keep the tablet's data; waits for the tablet in fastboot mode and checks it; asks
+to type `ERASE` before a new install; then shows each step with its progress and fastboot's
+output. Options such as `--fastboot`, `--serial`, `--workdir` work there too. The sign-in
+address is a link in terminals that support it (nothing opens by itself).
+
 ### Without file names
 
 Run in a folder that holds the archives (or with them next to the program), the installer

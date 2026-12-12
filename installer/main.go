@@ -16,7 +16,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -25,12 +24,18 @@ import (
 var version = "0.5.0"
 
 func main() {
-	if len(os.Args) < 2 {
-		usage()
-		os.Exit(2)
-	}
 	var err error
+	if len(os.Args) < 2 {
+		// no arguments: the interactive installer (the graphical one comes in a later release)
+		if err = runTUI(nil); err != nil {
+			fmt.Fprintln(os.Stderr, "\nERROR:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	switch os.Args[1] {
+	case "--tui", "tui":
+		err = runTUI(os.Args[2:])
 	case "check":
 		err = cmdCheck(os.Args[2:])
 	case "flash":
@@ -49,7 +54,14 @@ func main() {
 		err = cmdDownload(os.Args[2:])
 	case "version", "--version":
 		fmt.Println("lvs-installer", version)
+	case "help", "--help", "-h":
+		usage()
+		return
 	default:
+		if strings.HasPrefix(os.Args[1], "-") { // only options: the interactive installer with them
+			err = runTUI(os.Args[1:])
+			break
+		}
 		usage()
 		os.Exit(2)
 	}
@@ -90,6 +102,9 @@ func usage() {
       from the license page, Terminal tab). Then: adb connect 127.0.0.1:15555
       --scrcpy   also connect adb and open the screen with scrcpy, view only
       --control  with --scrcpy: mouse and keyboard reach the tablet
+
+  lvs-installer --tui    (or no arguments) the interactive installer: choose the image,
+      sign in and download, the mode, wait for the tablet, write it
 
 Common options: --serial S, --fastboot PATH, --adb PATH
 Flash only:     --skip p1,p2, --workdir DIR (unpacked images, ~5 GB; default: next to --base),
@@ -186,52 +201,6 @@ func describe(base, dev *Archive) {
 	}
 }
 
-func progress(label string) func(done, total int64) {
-	last := time.Time{}
-	return func(done, total int64) {
-		if time.Since(last) < 500*time.Millisecond && done != total {
-			return
-		}
-		last = time.Now()
-		pct := 100.0
-		if total > 0 {
-			pct = float64(done) * 100 / float64(total)
-		}
-		fmt.Printf("\r  %-28s %5.1f%%", label, pct)
-		if done == total {
-			fmt.Println()
-		}
-	}
-}
-
-type file struct {
-	partition, path string
-}
-
-// extract unpacks and checks every image; returns them in flashing order.
-func extract(base, dev *Archive, dir string, skip []string) ([]file, error) {
-	var out []file
-	for _, p := range base.Manifest.Partitions {
-		if slices.Contains(skip, p.Name) {
-			continue
-		}
-		path, err := base.Extract(p.File, dir, p.SHA256, p.Bytes, progress("check "+p.File))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, file{p.Name, path})
-		if p.Name == "system" && dev != nil {
-			d := dev.Manifest.Delta
-			path, err := dev.Extract(d.File, dir, d.SHA256, d.Bytes, progress("check "+d.File))
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, file{"system", path})
-		}
-	}
-	return out, nil
-}
-
 func cmdCheck(args []string) error {
 	c, err := parse("check", args)
 	if err != nil {
@@ -246,7 +215,7 @@ func cmdCheck(args []string) error {
 		defer dev.Close()
 	}
 	describe(base, dev)
-	if _, err := extract(base, dev, "", nil); err != nil {
+	if _, err := extract(base, dev, "", nil, nil); err != nil {
 		return err
 	}
 	fmt.Println("\nOK: signatures, pairing and every file's SHA-256 are valid.")
@@ -293,50 +262,20 @@ func cmdFlash(args []string) error {
 	}
 	fb := Fastboot{Bin: bin, Serial: c.serial}
 
-	// device pre-flight: exactly one tablet, the right product, unlocked, partitions large enough
-	serials, err := fb.Devices()
+	fb.Serial = c.serial
+	tab, err := Preflight(&fb, c.serial, base, skip)
 	if err != nil {
 		return err
-	}
-	if c.serial == "" {
-		if len(serials) != 1 {
-			return fmt.Errorf("found %d devices in fastboot mode: connect exactly one or pass --serial", len(serials))
-		}
-		fb.Serial = serials[0]
-	} else if !slices.Contains(serials, c.serial) {
-		return fmt.Errorf("device %s is not in fastboot mode", c.serial)
-	}
-	product, err := fb.Getvar("product")
-	if err != nil {
-		return err
-	}
-	if product != base.Manifest.Product {
-		return fmt.Errorf("this tablet is %q, the image is for %q", product, base.Manifest.Product)
-	}
-	unlocked, err := fb.Getvar("unlocked")
-	if err != nil {
-		return err
-	}
-	if unlocked != "yes" {
-		return errors.New("the bootloader is locked: unlock it first (this erases the tablet)")
-	}
-	for _, p := range base.Manifest.Partitions {
-		if slices.Contains(skip, p.Name) {
-			continue
-		}
-		if size := fb.PartitionSize(p.Name); size >= 0 && size < p.Bytes {
-			return fmt.Errorf("partition %s is %d bytes, image is %d", p.Name, size, p.Bytes)
-		}
 	}
 
-	fmt.Printf("Tablet       %s (%s, bootloader unlocked)\n", fb.Serial, product)
+	fmt.Printf("Tablet       %s (%s, bootloader unlocked)\n", tab.Serial, tab.Product)
 	describe(base, dev)
 	if len(skip) > 0 {
 		fmt.Printf("Skipped      %s\n", strings.Join(skip, ", "))
 	}
 	if c.mode == "new" {
 		fmt.Println("\nMode         NEW INSTALL — every app, setting and file on the tablet will be ERASED.")
-		if ask(fmt.Sprintf("Type ERASE %s to continue: ", fb.Serial)) != "ERASE "+fb.Serial {
+		if ask(fmt.Sprintf("Type ERASE %s to continue: ", tab.Serial)) != "ERASE "+tab.Serial {
 			return errors.New("cancelled")
 		}
 	} else {
@@ -345,35 +284,8 @@ func cmdFlash(args []string) error {
 			return errors.New("cancelled")
 		}
 	}
-
-	// next to the base archive by default: /tmp is often in RAM and too small for ~5 GB
-	work := c.workdir
-	if work == "" {
-		work = filepath.Dir(c.base)
-	}
-	dir, err := os.MkdirTemp(work, ".lvs-installer-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	files, err := extract(base, dev, dir, skip)
-	if err != nil {
-		return fmt.Errorf("%w (images are unpacked to %s: about 5 GB free needed, see --workdir)", err, work)
-	}
 	start := time.Now()
-	for _, f := range files {
-		fmt.Printf("\n== %s ← %s\n", f.partition, f.path[len(dir)+1:])
-		if err := fb.Run("-S", "64M", "flash", f.partition, f.path); err != nil {
-			return fmt.Errorf("%w\nThe tablet is in an intermediate state: run the same command again", err)
-		}
-	}
-	if c.mode == "new" {
-		fmt.Println("\n== erasing data (userdata, cache, metadata)")
-		if err := fb.Run("-w"); err != nil {
-			return err
-		}
-	}
-	if err := fb.Run("reboot"); err != nil {
+	if err := Write(fb, base, dev, c.mode, c.workdir, skip, nil); err != nil {
 		return err
 	}
 	fmt.Printf("\nDone in %s. The tablet is restarting.\n", time.Since(start).Round(time.Second))

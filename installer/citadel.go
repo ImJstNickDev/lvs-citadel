@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -118,7 +117,11 @@ func citadelBase(raw string) (string, error) {
 		return "", errors.New("give the address of your Citadel, e.g. lvs-installer login citadel.example.com")
 	}
 	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
+		if localURL("http://" + raw) { // a development Citadel on this computer
+			raw = "http://" + raw
+		} else {
+			raw = "https://" + raw
+		}
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
@@ -149,18 +152,10 @@ func postJSON(u string, body any, out any) (int, error) {
 	return resp.StatusCode, nil
 }
 
-// openBrowser tries to show the page; failing is fine, the address is printed anyway.
-func openBrowser(u string) {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
-	case "darwin":
-		cmd = exec.Command("open", u)
-	default:
-		cmd = exec.Command("xdg-open", u)
-	}
-	_ = cmd.Start()
+// hyperlink makes text a link in terminals that know OSC 8 (most current ones); others
+// show the text as it is.
+func hyperlink(url, text string) string {
+	return "\x1b]8;;" + url + "\x1b\\" + text + "\x1b]8;;\x1b\\"
 }
 
 // link is a sign-in in progress.
@@ -225,7 +220,7 @@ func (l *link) wait(base string) (*session, error) {
 }
 
 // signIn runs the whole sign-in on the terminal and saves the result.
-func signIn(rawURL string, browser bool) (*session, error) {
+func signIn(rawURL string) (*session, error) {
 	base, err := citadelBase(rawURL)
 	if err != nil {
 		return nil, err
@@ -234,10 +229,8 @@ func signIn(rawURL string, browser bool) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	fmt.Printf("\nOn a phone or computer, open\n\n    %s\n\nsign in if asked, and enter the code\n\n    %s\n\n", l.URI, l.UserCode)
-	if browser {
-		openBrowser(l.URIComplete)
-	}
+	fmt.Printf("\nOn a phone or computer, open\n\n    %s\n\nsign in if asked, and enter the code\n\n    %s\n\n",
+		hyperlink(l.URIComplete, l.URI), l.UserCode)
 	fmt.Printf("Waiting (the code is valid for %d minutes)…\n", l.ExpiresIn/60)
 	s, err := l.wait(base)
 	if err != nil {
@@ -252,19 +245,19 @@ func signIn(rawURL string, browser bool) (*session, error) {
 
 func cmdLogin(args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	noBrowser := fs.Bool("no-browser", false, "do not open the page in a browser")
 	if err := fs.Parse(reorder(args)); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
 		return errors.New("usage: lvs-installer login CITADEL-ADDRESS")
 	}
-	_, err := signIn(fs.Arg(0), !*noBrowser)
+	_, err := signIn(fs.Arg(0))
 	return err
 }
 
-func cmdLogout([]string) error {
-	if s := loadSession(); s != nil {
+// logoutSession ends the token on Citadel (when it answers) and forgets it here.
+func logoutSession(s *session) error {
+	if s != nil {
 		if req, err := http.NewRequest("POST", s.URL+"/api/installer/logout", nil); err == nil {
 			req.Header.Set("Authorization", "Bearer "+s.Token)
 			if resp, err := apiClient.Do(req); err == nil {
@@ -272,8 +265,19 @@ func cmdLogout([]string) error {
 			}
 		}
 	}
-	if p, err := configFile(); err == nil {
-		_ = os.Remove(p)
+	p, err := configFile()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func cmdLogout([]string) error {
+	if err := logoutSession(loadSession()); err != nil {
+		return err
 	}
 	fmt.Println("Signed out.")
 	return nil
@@ -348,11 +352,11 @@ func fileSHA256(path string) (string, error) {
 }
 
 // download fetches one archive into dir, resuming a partial file; returns its path.
-func (s *session) download(img remoteImage, dir, label string) (string, error) {
-	return s.downloadTry(img, dir, label, true)
+func (s *session) download(img remoteImage, dir, label string, rep Reporter) (string, error) {
+	return s.downloadTry(img, dir, label, reporterOr(rep), true)
 }
 
-func (s *session) downloadTry(img remoteImage, dir, label string, retry bool) (string, error) {
+func (s *session) downloadTry(img remoteImage, dir, label string, rep Reporter, retry bool) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -362,7 +366,7 @@ func (s *session) downloadTry(img remoteImage, dir, label string, retry bool) (s
 	}
 	dest := filepath.Join(dir, name)
 	if st, err := os.Stat(dest); err == nil && (img.Bytes == 0 || st.Size() == img.Bytes) {
-		fmt.Printf("  %-28s already downloaded\n", label)
+		rep.Progress("download "+label, img.Bytes, img.Bytes)
 		return dest, nil
 	}
 	part := dest + ".part"
@@ -396,7 +400,7 @@ func (s *session) downloadTry(img remoteImage, dir, label string, retry bool) (s
 	case 416: // the partial file is not a prefix of this archive: start over
 		_ = os.Remove(part)
 		if retry {
-			return s.downloadTry(img, dir, label, false)
+			return s.downloadTry(img, dir, label, rep, false)
 		}
 		return "", fmt.Errorf("%s: Citadel refused the download range", label)
 	case 404:
@@ -412,7 +416,7 @@ func (s *session) downloadTry(img remoteImage, dir, label string, retry bool) (s
 	if total == 0 {
 		total = have + resp.ContentLength
 	}
-	show := progress("download " + label)
+	show := func(done, total int64) { rep.Progress("download "+label, done, total) }
 	done := have
 	buf := make([]byte, 1<<20)
 	for {
@@ -458,7 +462,7 @@ func finishDownload(part, dest string, img remoteImage, label string) error {
 }
 
 // fetch downloads the image of a license and its base archive; returns (base, device) paths.
-func (s *session) fetch(license, dir string) (string, string, error) {
+func (s *session) fetch(license, dir string, rep Reporter) (string, string, error) {
 	lic, err := s.find(license)
 	if err != nil {
 		return "", "", err
@@ -471,11 +475,11 @@ func (s *session) fetch(license, dir string) (string, string, error) {
 			return "", "", err
 		}
 	}
-	base, err := s.download(*lic.Base, dir, "base "+lic.Base.Release)
+	base, err := s.download(*lic.Base, dir, "base "+lic.Base.Release, rep)
 	if err != nil {
 		return "", "", err
 	}
-	dev, err := s.download(lic.Image, dir, fmt.Sprintf("license %s image %d", license, lic.Image.ID))
+	dev, err := s.download(lic.Image, dir, fmt.Sprintf("license %s image %d", license, lic.Image.ID), rep)
 	if err != nil {
 		return "", "", err
 	}
@@ -535,7 +539,7 @@ func cmdDownload(args []string) error {
 	if err != nil {
 		return err
 	}
-	base, dev, err := s.fetch(normLicense(*license), *dir)
+	base, dev, err := s.fetch(normLicense(*license), *dir, nil)
 	if err != nil {
 		return err
 	}
@@ -570,7 +574,7 @@ func human(b int64) string {
 	}
 }
 
-// reorder puts flags before positional arguments, so "login URL --no-browser" works too.
+// reorder puts flags before positional arguments, so "login URL --flag" works too.
 func reorder(args []string) []string {
 	var flags, rest []string
 	for _, a := range args {

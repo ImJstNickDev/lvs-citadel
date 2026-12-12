@@ -61,7 +61,7 @@ func TestSignInDownloadResume(t *testing.T) {
 	isolate(t)
 	archive := []byte(strings.Repeat("0123456789", 50000))
 	srv, polls := fakeCitadel(t, archive)
-	s, err := signIn(srv.URL, false)
+	s, err := signIn(srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,23 +83,23 @@ func TestSignInDownloadResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := s.download(*lic.Base, dir, "base")
+	path, err := s.download(*lic.Base, dir, "base", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != string(archive) {
 		t.Fatal("resumed download differs")
 	}
-	if _, err := s.download(*lic.Base, dir, "base"); err != nil {
+	if _, err := s.download(*lic.Base, dir, "base", nil); err != nil {
 		t.Fatal(err)
 	}
 
 	// a damaged partial file is caught by the checksum and removed; the next try starts over
 	os.WriteFile(filepath.Join(dir, "0001-8.lvsimg.part"), []byte("XXXX"), 0o644)
-	if _, err := s.download(lic.Image, dir, "image"); err == nil || !strings.Contains(err.Error(), "damaged") {
+	if _, err := s.download(lic.Image, dir, "image", nil); err == nil || !strings.Contains(err.Error(), "damaged") {
 		t.Fatalf("expected a damaged download, got %v", err)
 	}
-	if _, err := s.download(lic.Image, dir, "image"); err != nil {
+	if _, err := s.download(lic.Image, dir, "image", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.find("0002"); err == nil {
@@ -112,6 +112,7 @@ func TestCitadelBase(t *testing.T) {
 		"citadel.example.com":           "https://citadel.example.com",
 		"https://citadel.example.com/x": "https://citadel.example.com",
 		"http://127.0.0.1:18080":        "http://127.0.0.1:18080",
+		"localhost:8000":                "http://localhost:8000",
 	} {
 		if got, err := citadelBase(in); err != nil || got != want {
 			t.Errorf("%s: %q %v", in, got, err)
