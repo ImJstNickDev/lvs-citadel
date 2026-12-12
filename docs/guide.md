@@ -59,7 +59,9 @@ is fixed; when everything passes it shrinks to one line.
 1. **LvOS release.** Copy the release folder (partition images and `release.json`) into
    `data/os/<release>/` on the server. It appears under **Images → OS releases**. Press
    *Build base archive*: `base-<release>.lvsimg` (about 1.6 GB) is the same for every tablet
-   and is downloaded once per PC.
+   and is downloaded once per PC. While a build runs, its row shows the step, a bar, the percentage and
+   the time left (the browser tab too); *Notify me when it is ready* asks the browser for a
+   notification when it ends.
 2. **Apps** (**Apps**): upload the APKs, **LVS Sentinel** first (it always goes in), then the
    apps to preinstall. The newest version of each app is the one used.
 3. **Wallpapers** (optional): one template per screen plus the tablet's number, written on

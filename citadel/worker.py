@@ -29,6 +29,7 @@ class Worker:
         self.beat = 0.0                   # time.time() of the last loop
         self.building: int | None = None  # id of the build running now
         self.build_since = 0.0
+        self.progress = None              # builder.Progress of the build running now
 
     # ---- lifecycle ----
     def start(self) -> "Worker":
@@ -51,6 +52,11 @@ class Worker:
                 self.stop.wait(10)
 
     # ---- state ----
+    def progress_of(self, build_id: int) -> dict | None:
+        """Phase, fraction and ETA of a running build, for its page; None if it is not running here."""
+        p = self.progress
+        return p.snapshot() if p is not None and self.building == build_id else None
+
     def health(self) -> dict:
         alive = bool(self.thread and self.thread.is_alive())
         now = time.time()
@@ -98,9 +104,9 @@ class Worker:
                 log.info("build %s (%s %s) started", row["id"], row["kind"], row["license"] or row["release"])
                 self.building, self.build_since = row["id"], time.time()
                 try:
-                    builder.run(cfg, conn, row)
+                    builder.run(cfg, conn, row, on_progress=lambda p: setattr(self, "progress", p))
                 finally:
-                    self.building = None
+                    self.building, self.progress = None, None
                 state = conn.execute("SELECT state, error FROM builds WHERE id = ?", (row["id"],)).fetchone()
                 log.info("build %s %s%s", row["id"], state["state"], f": {state['error']}" if state["error"] else "")
         finally:

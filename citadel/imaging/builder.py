@@ -13,11 +13,14 @@ signed by the instance key (payload type `lvsimg`), next to the images it lists.
 """
 import hashlib
 import json
+import logging
 import os
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -37,6 +40,67 @@ DEVICE_MEDIA = "/product/media/lvs"          # the same folder as seen on the ru
 
 class BuildError(RuntimeError):
     pass
+
+
+log = logging.getLogger("citadel.builder")
+
+
+class Progress:
+    """What a running build is doing, for its page: the phase, its detail (a partition) and the
+    overall fraction. The plan is a list of (phase, weight); weights are relative work, in
+    "bytes read" equivalents, so that the fraction moves at a steady pace and gives an ETA."""
+
+    def __init__(self, plan: list[tuple[str, str, float]]):
+        self.plan = [(name, detail, max(float(w), 1.0)) for name, detail, w in plan]
+        self.total = sum(w for _, _, w in self.plan) or 1.0
+        self.index, self.part, self.done = -1, 0.0, 0.0
+        self.started = time.time()
+        self.phase_started = self.started
+        self.lock = threading.Lock()
+
+    def start(self, name: str, detail: str = "") -> None:
+        """Moves to the next phase of the plan called name (and detail)."""
+        with self.lock:
+            now = time.time()
+            if self.index >= 0:
+                n, d, w = self.plan[self.index]
+                self.done += w
+                log.info("build phase %s%s: %.1f s", n, f" {d}" if d else "", now - self.phase_started)
+            nxt = next(i for i in range(self.index + 1, len(self.plan))
+                       if self.plan[i][0] == name and (not detail or self.plan[i][1] == detail))
+            for i in range(self.index + 1, nxt):        # skipped phases count as done
+                self.done += self.plan[i][2]
+            self.index, self.part, self.phase_started = nxt, 0.0, now
+
+    def bytes(self, total: int):
+        """A callback for on_bytes(n) that fills the current phase over total bytes."""
+        total = max(total, 1)
+
+        def cb(n: int) -> None:
+            with self.lock:
+                self.part = min(1.0, self.part + n / total)
+        return cb
+
+    def finish(self) -> None:
+        with self.lock:
+            if self.index >= 0:
+                n, d, _ = self.plan[self.index]
+                log.info("build phase %s%s: %.1f s", n, f" {d}" if d else "", time.time() - self.phase_started)
+            self.index, self.done, self.part = len(self.plan), self.total, 0.0
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            if self.index < 0:
+                name, detail, frac = "start", "", 0.0
+            elif self.index >= len(self.plan):
+                name, detail, frac = "done", "", 1.0
+            else:
+                name, detail, w = self.plan[self.index]
+                frac = (self.done + w * self.part) / self.total
+            elapsed = time.time() - self.started
+            eta = int(elapsed / frac - elapsed) if frac > 0.03 and name != "done" else None
+            return {"phase": name, "detail": detail, "fraction": round(min(frac, 1.0), 4),
+                    "elapsed": int(elapsed), "eta": eta}
 
 
 # --- queue ------------------------------------------------------------------------------
@@ -67,9 +131,10 @@ def fail_interrupted(conn: sqlite3.Connection) -> None:
                  "WHERE state = 'running'", (db.now(),))
 
 
-def run(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+def run(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_progress=None) -> None:
+    """Runs a claimed build; on_progress(Progress) as soon as its plan is known."""
     try:
-        result = (build_base if row["kind"] == "base" else build_license)(cfg, conn, row)
+        result = (build_base if row["kind"] == "base" else build_license)(cfg, conn, row, on_progress or (lambda p: None))
         conn.execute("UPDATE builds SET state = 'done', finished_at = ?, file = ?, bytes = ?, sha256 = ?, "
                      "target_sha256 = ?, error = NULL WHERE id = ?",
                      (db.now(), result["file"], result["bytes"], result["sha256"], result.get("target_sha256"), row["id"]))
@@ -84,19 +149,30 @@ def run(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
 
 # --- helpers ----------------------------------------------------------------------------
 
-def _hash_cached(cfg: Config, path: Path) -> str:
+def _hash_cache(cfg: Config) -> dict:
+    try:
+        return json.loads((cfg.builds_dir / "hash-cache.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _hash_known(cfg: Config, path: Path) -> bool:
+    """Is the SHA-256 of this release image already cached (no 4 GB read)?"""
+    st = path.stat()
+    hit = _hash_cache(cfg).get(str(path.resolve()))
+    return bool(hit and hit["size"] == st.st_size and hit["mtime_ns"] == st.st_mtime_ns)
+
+
+def _hash_cached(cfg: Config, path: Path, on_bytes=None) -> str:
     """SHA-256 of a large release image, cached by size and mtime."""
     cache_file = cfg.builds_dir / "hash-cache.json"
-    try:
-        cache = json.loads(cache_file.read_text())
-    except (OSError, json.JSONDecodeError):
-        cache = {}
+    cache = _hash_cache(cfg)
     st = path.stat()
     key = str(path.resolve())
     hit = cache.get(key)
     if hit and hit["size"] == st.st_size and hit["mtime_ns"] == st.st_mtime_ns:
         return hit["sha256"]
-    digest = sparse.sha256_file(path)
+    digest = sparse.sha256_file(path, on_bytes)
     cache[key] = {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": digest}
     cfg.builds_dir.mkdir(parents=True, exist_ok=True)
     tmp = cache_file.with_name(cache_file.name + ".tmp")
@@ -105,11 +181,16 @@ def _hash_cached(cfg: Config, path: Path) -> str:
     return digest
 
 
-def _check_release(cfg: Config, rel: catalog.Release, partitions: list[catalog.Partition]) -> None:
+def _check_release(cfg: Config, rel: catalog.Release, partitions: list[catalog.Partition],
+                   progress: Progress | None = None) -> None:
     if rel.problem:
         raise BuildError(rel.problem)
     for p in partitions:
-        if _hash_cached(cfg, p.path) != p.sha256:
+        cb = None
+        if progress and not _hash_known(cfg, p.path):
+            progress.start("verify", p.name)
+            cb = progress.bytes(p.bytes)
+        if _hash_cached(cfg, p.path, cb) != p.sha256:
             raise BuildError(f"{p.path.name}: SHA-256 differs from release.json")
 
 
@@ -142,11 +223,20 @@ def _info(name: str) -> zipfile.ZipInfo:
 
 # --- base -------------------------------------------------------------------------------
 
-def build_base(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+# relative cost of each step, per byte of the partition it reads (measured on the reference
+# release, see Progress): hashing is fast, deflating is the slow part of a base archive
+VERIFY_COST, DEFLATE_COST = 0.25, 1.0
+
+
+def build_base(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_progress) -> dict:
     rel = catalog.release(cfg.os_dir, row["release"])
     if rel is None:
         raise BuildError("unknown OS release")
-    _check_release(cfg, rel, list(rel.partitions))
+    progress = Progress([("verify", p.name, p.bytes * VERIFY_COST) for p in rel.partitions
+                         if not _hash_known(cfg, p.path)]
+                        + [("archive", p.name, p.bytes * DEFLATE_COST) for p in rel.partitions])
+    on_progress(progress)
+    _check_release(cfg, rel, list(rel.partitions), progress)
     work = _workdir(cfg, row["id"])
     try:
         tmp_zip = work / "base.lvsimg"
@@ -155,10 +245,13 @@ def build_base(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
             for p in rel.partitions:
                 name = f"{p.name}.img"
                 digest = hashlib.sha256()
+                progress.start("archive", p.name)
+                advance = progress.bytes(p.bytes)
                 with open(p.path, "rb") as src, z.open(_info(name), "w", force_zip64=True) as dst:
                     while chunk := src.read(sparse.WINDOW):
                         digest.update(chunk)
                         dst.write(chunk)
+                        advance(len(chunk))
                 if digest.hexdigest() != p.sha256:
                     raise BuildError(f"{p.path.name} changed while archiving")
                 entries.append({"name": p.name, "file": name, "bytes": p.bytes, "sha256": p.sha256})
@@ -166,6 +259,7 @@ def build_base(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
                        "product": rel.product, "partitions": entries, "created": db.now(),
                        "instance": fingerprint(cfg.keys_dir)}
             z.writestr(_info("manifest.json"), _manifest(cfg, payload))
+        progress.finish()
         return _publish(cfg, tmp_zip, cfg.builds_dir / "base" / f"base-{rel.name}.lvsimg")
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -190,7 +284,14 @@ def _resolve_apps(cfg: Config, refs: list[str]) -> tuple[catalog.App, list[catal
     return sentinel, others
 
 
-def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+# a license build's steps, as fractions of the system partition's size (see Progress); measured
+# on the reference release (4 GB system, 57 MB delta): hash 2.6 s, delta 3.9 s, deflating the
+# delta 3.0 s, everything else under a second
+LICENSE_PLAN = (("prepare", 0.02), ("copy", 0.03), ("write", 0.05), ("check", 0.03),
+                ("hash", VERIFY_COST), ("delta", 0.37), ("archive", 0.29))
+
+
+def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_progress) -> dict:
     rel = catalog.release(cfg.os_dir, row["release"])
     if rel is None:
         raise BuildError("unknown OS release")
@@ -200,12 +301,16 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> di
     lid = license_id(number)
     sentinel, apps = _resolve_apps(cfg, json.loads(row["apps"]))
     base = rel.system
-    _check_release(cfg, rel, [base])
+    progress = Progress(([("verify", "system", base.bytes * VERIFY_COST)] if not _hash_known(cfg, base.path) else [])
+                        + [(name, "", base.bytes * w) for name, w in LICENSE_PLAN])
+    on_progress(progress)
+    _check_release(cfg, rel, [base], progress)
     url = licenses.citadel_url(cfg, conn)
     if rel.variant != "dev" and licenses.local_url(url):
         raise BuildError(f"closed release with a local Citadel URL ({url or 'none'}): the tablet could never activate")
     work = _workdir(cfg, row["id"])
     try:
+        progress.start("prepare")
         files: list[ext4.Entry] = [ext4.Entry(SENTINEL_APK, sentinel.path)]
         doc = work / "lvs.json"
         doc.write_text(json.dumps(licenses.document(cfg, conn, number), indent=1) + "\n")
@@ -234,15 +339,21 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> di
                 files += [ext4.Entry(f"{home}/lib/{isa}/{f.name}", f) for f in sorted(libs.iterdir())]
 
         target = work / "system.img"
+        progress.start("copy")
         subprocess.run(["cp", "--reflink=auto", str(base.path), str(target)], check=True)
         target.chmod(0o600)
+        progress.start("write")
         ext4.write_files(target, files, work)
+        progress.start("check")
         ext4.fsck(target)
         ext4.verify(target, files)
-        target_sha = sparse.sha256_file(target)
+        progress.start("hash")
+        target_sha = sparse.sha256_file(target, progress.bytes(base.bytes))
         delta = work / "system.delta.simg"
-        stats = sparse.make_delta(base.path, target, delta)
+        progress.start("delta")
+        stats = sparse.make_delta(base.path, target, delta, progress.bytes(base.bytes))
         target.unlink()
+        progress.start("archive")
 
         payload = {"t": "lvsimg", "v": 1, "kind": "license", "license": lid, "build": row["id"],
                    "release": rel.name, "device": rel.device, "product": rel.product,
@@ -259,6 +370,7 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> di
             with open(delta, "rb") as src, z.open(_info("system.delta.simg"), "w", force_zip64=True) as dst:
                 shutil.copyfileobj(src, dst, sparse.WINDOW)
             z.writestr(_info("manifest.json"), _manifest(cfg, payload))
+        progress.finish()
         result = _publish(cfg, tmp_zip, cfg.builds_dir / "licenses" / lid / f"{lid}-{row['id']}.lvsimg")
         result["target_sha256"] = target_sha
         return result

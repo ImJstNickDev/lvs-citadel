@@ -59,7 +59,9 @@ dice cosa non va e porta dove si risolve; quando è tutto a posto si riduce a un
 1. **Release di LvOS.** Copia la cartella della release (immagini delle partizioni e
    `release.json`) in `data/os/<release>/` sul server. Compare in **Immagini → Release del
    sistema**. Premi *Crea l'archivio base*: `base-<release>.lvsimg` (circa 1,6 GB) è uguale
-   per tutti i tablet e si scarica una volta per PC.
+   per tutti i tablet e si scarica una volta per PC. Mentre una creazione è in corso, la sua riga mostra il passo, una
+   barra, la percentuale e il tempo che manca (anche nella scheda del browser); *Avvisami
+   quando è pronta* chiede al browser una notifica alla fine.
 2. **App** (**App**): carica gli APK, prima **LVS Sentinel** (c'è sempre), poi le app da
    preinstallare. Di ogni app si usa la versione più recente.
 3. **Sfondi** (facoltativi): un modello per schermata più il numero del tablet, che Citadel ci

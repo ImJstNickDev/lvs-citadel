@@ -99,6 +99,7 @@
 <script src="/static/combo.js?v={{ asset_v }}"></script>
 <script src="/static/live.js?v={{ asset_v }}"></script>
 <script src="/static/ui.js?v={{ asset_v }}"></script>
+{% if user %}<script src="/static/builds.js?v={{ asset_v }}"></script>{% endif %}
 {% if user %}<script src="/static/palette.js?v={{ asset_v }}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>

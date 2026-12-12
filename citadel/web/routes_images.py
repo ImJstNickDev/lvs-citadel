@@ -4,10 +4,11 @@ import json
 import secrets
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
 from citadel import __version__, db, licenses
+from citadel.i18n import known_error, translator
 from citadel.imaging import builder, catalog, wallpaper
 from citadel.protocol import license_id
 from citadel.web import deps
@@ -41,10 +42,6 @@ def _builds(request: Request, where: str, args: tuple = (), limit: int = 20) -> 
     return out
 
 
-def _active(builds: list) -> bool:
-    return any(b["row"]["state"] in ("queued", "running") for b in builds)
-
-
 # --- images ----------------------------------------------------------------------------
 
 @router.get("/images")
@@ -60,7 +57,6 @@ async def images(request: Request):
         spec, branding_error = None, str(e)
     return deps.render(request, "images/list.html", releases=rels, bases=bases, recent=recent, branding=spec,
                        branding_error=branding_error,
-                       refresh=_active(recent) or any(_active(b) for b in bases.values()),
                        notice=request.query_params.get("notice"))
 
 
@@ -106,7 +102,7 @@ def license_context(request: Request, number: int) -> dict:
     return {"img_releases": rels, "img_dev": {r.name for r in rels if r.variant == "dev"},
             "img_url": url, "img_local": licenses.local_url(url),
             "img_apps": sorted(latest.values(), key=lambda a: a.package), "img_sentinel": sentinel,
-            "img_builds": builds, "img_chosen": chosen, "refresh": _active(builds),
+            "img_builds": builds, "img_chosen": chosen,
             "img_install": _install(request, builds)}
 
 
@@ -182,6 +178,32 @@ def _build(request: Request, build_id: int):
 
 def _target(row) -> str:
     return license_id(row["license"]) if row["license"] else row["release"]
+
+
+@router.get("/builds/{build_id}/state")
+async def build_state(request: Request, build_id: int):
+    """A build's state for its page: queue position, or phase, fraction and ETA while it runs."""
+    deps.user(request)
+    row = _build(request, build_id)
+    t = translator(deps.locale(request))
+    out = {"id": row["id"], "state": row["state"], "name": _target(row)}
+    if row["state"] == "queued":
+        c = deps.conn(request)
+        ahead = c.execute("SELECT COUNT(*) FROM builds WHERE state = 'queued' AND id < ?", (build_id,)).fetchone()[0]
+        running = c.execute("SELECT COUNT(*) FROM builds WHERE state = 'running'").fetchone()[0]
+        out["ahead"] = ahead + running
+        out["label"] = t("build.queued_ahead", n=out["ahead"]) if out["ahead"] else t("build.queued_next")
+    elif row["state"] == "running":
+        worker = getattr(request.app.state, "worker", None)
+        snap = worker.progress_of(build_id) if worker else None
+        if snap:
+            out.update(snap)
+            out["label"] = t(f"build.phase_{snap['phase']}") + (f" · {snap['detail']}" if snap["detail"] else "")
+        else:
+            out["label"] = t("build.phase_start")
+    elif row["state"] == "failed":
+        out["error"] = known_error(row["error"], t)
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/builds/{build_id}/download")

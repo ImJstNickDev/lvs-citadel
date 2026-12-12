@@ -20,15 +20,18 @@ class SparseError(ValueError):
     pass
 
 
-def sha256_file(path: Path) -> str:
+def sha256_file(path: Path, on_bytes=None) -> str:
+    """SHA-256 of a file; on_bytes(n) after each block read (build progress)."""
     h = hashlib.sha256()
     with open(path, "rb") as f:
         while chunk := f.read(WINDOW):
             h.update(chunk)
+            if on_bytes:
+                on_bytes(len(chunk))
     return h.hexdigest()
 
 
-def _changed_runs(base: Path, target: Path, size: int):
+def _changed_runs(base: Path, target: Path, size: int, on_bytes=None):
     """Yield (first_block, [blocks]) for runs of consecutive changed blocks."""
     run_start, run = None, []
     with open(base, "rb") as fb, open(target, "rb") as ft:
@@ -46,6 +49,8 @@ def _changed_runs(base: Path, target: Path, size: int):
                                 yield run_start, run
                             run_start, run = blk, [b[i:i + BLK]]
             off += len(b)
+            if on_bytes:
+                on_bytes(len(b))
     if run:
         yield run_start, run
 
@@ -55,13 +60,13 @@ def _fill_word(block: bytes) -> bytes | None:
     return w if block == w * (BLK // 4) else None
 
 
-def make_delta(base: Path, target: Path, out: Path) -> dict:
+def make_delta(base: Path, target: Path, out: Path, on_bytes=None) -> dict:
     size = os.path.getsize(target)
     if size != os.path.getsize(base) or size % BLK:
         raise SparseError("base and target must have the same size, a multiple of 4096")
     total = size // BLK
     chunks, cursor, raw_blocks = [], 0, 0
-    for start, blocks in _changed_runs(base, target, size):
+    for start, blocks in _changed_runs(base, target, size, on_bytes):
         if start > cursor:
             chunks.append((DONT_CARE, start - cursor, b""))
         i = 0

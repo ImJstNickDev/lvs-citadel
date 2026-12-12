@@ -1626,3 +1626,20 @@ html body dialog.dlg-palette { max-width: min(640px, calc(100vw - 2rem)); margin
 .ready-fix { flex: none; display: inline-flex; align-items: center; gap: .25rem; font-size: .82rem; white-space: nowrap; }
 .ready-fix svg { width: 14px; height: 14px; }
 @media (max-width: 560px) { .ready-again .button, .ready-again button { padding-inline: .5rem; } }
+
+/* a build followed live (builds.js) */
+.build-live { display: flex; flex-direction: column; gap: .3rem; margin-top: .35rem; min-width: 12rem; }
+.build-live progress { appearance: none; -webkit-appearance: none; width: 100%; height: 6px; border: 0; border-radius: 999px;
+  background: var(--surface-2); overflow: hidden; }
+.build-live progress::-webkit-progress-bar { background: var(--surface-2); border-radius: 999px; }
+.build-live progress::-webkit-progress-value { background: linear-gradient(90deg, var(--red), var(--red-2)); border-radius: 999px; transition: width .6s ease; }
+.build-live progress::-moz-progress-bar { background: linear-gradient(90deg, var(--red), var(--red-2)); border-radius: 999px; }
+.build-live progress:indeterminate { background: linear-gradient(90deg, var(--surface-2) 0%, var(--red-soft) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%; animation: build-wait 1.6s linear infinite; }
+.build-live progress:indeterminate::-webkit-progress-bar { background: transparent; }
+.build-live progress:indeterminate::-moz-progress-bar { background: transparent; }
+@keyframes build-wait { from { background-position: 200% 0; } to { background-position: 0 0; } }
+.build-live-text { display: flex; flex-wrap: wrap; gap: .2rem .6rem; font-size: .8rem; color: var(--text-2); }
+.build-live-text [data-build-pct] { color: var(--text); }
+.build-bell { align-self: flex-start; font-size: .78rem; }
+@media (prefers-reduced-motion: reduce) { .build-live progress:indeterminate { animation: none; } }

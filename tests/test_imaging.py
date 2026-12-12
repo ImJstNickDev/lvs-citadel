@@ -196,7 +196,10 @@ def test_license_image_end_to_end(cfg, owner_client, tmp_path):
     csrf = csrf_of(c.get(f"/licenses/{number}").text)
     r = c.post(f"/licenses/{number}/builds", data={"csrf": csrf, "release": rel.name, "app": ["org.example.kiosk"]})
     assert r.status_code == 303 and "image.queued" in r.headers["location"]
-    assert 'http-equiv="refresh"' in c.get(f"/licenses/{number}").text
+    page = c.get(f"/licenses/{number}").text
+    assert "data-build-live" in page and 'http-equiv="refresh"' not in page
+    queued = c.get("/builds/1/state").json()
+    assert queued["state"] == "queued" and queued["ahead"] == 0 and "starts next" in queued["label"]
     build = run_worker(cfg)[0]
     assert build["state"] == "done", build["error"]
 
@@ -344,3 +347,46 @@ def test_install_steps_on_the_license_page(cfg, owner_client):
     assert f".\\lvs-installer-windows-amd64.exe flash {cmd}</pre>" in page
     assert f".\\lvs-installer-windows-amd64.exe flash {cmd} --mode new" in page
     assert "chmod" not in page and f'href="/builds/{base["id"]}/download"' in page
+
+
+def test_build_progress():
+    p = builder.Progress([("verify", "system", 100), ("copy", "", 50), ("hash", "", 50)])
+    assert p.snapshot()["phase"] == "start" and p.snapshot()["fraction"] == 0
+    p.start("copy")                                   # verify skipped (hash cached): counts as done
+    assert p.snapshot()["fraction"] == 0.5 and p.snapshot()["phase"] == "copy"
+    p.start("hash")
+    advance = p.bytes(1000)
+    advance(500)
+    snap = p.snapshot()
+    assert snap["fraction"] == 0.875 and snap["phase"] == "hash"
+    advance(5000)                                     # never past its phase
+    assert p.snapshot()["fraction"] == 1.0
+    p.finish()
+    assert p.snapshot() == {**p.snapshot(), "phase": "done", "fraction": 1.0, "eta": None}
+
+
+def test_build_state_while_running(cfg, owner_client):
+    """The state endpoint reads the running build's progress from the worker (one process)."""
+    c = owner_client
+    conn = db.connect(cfg.db_path)
+    first = builder.queue(conn, "base", "2026.12.1", "owner")
+    second = builder.queue(conn, "base", "2026.12.1", "owner")
+    builder.claim_next(conn)
+    conn.close()
+    progress = builder.Progress([("archive", "system", 100)])
+    progress.start("archive", "system")
+    progress.bytes(100)(40)
+
+    class FakeWorker:
+        def progress_of(self, build_id):
+            return progress.snapshot() if build_id == first else None
+
+    c.app.state.worker = FakeWorker()
+    try:
+        st = c.get(f"/builds/{first}/state").json()
+        assert st["state"] == "running" and st["fraction"] == 0.4 and st["label"] == "Compressing · system"
+        st = c.get(f"/builds/{second}/state").json()
+        assert st["state"] == "queued" and st["ahead"] == 1 and "1 before it" in st["label"]
+    finally:
+        c.app.state.worker = None
+    assert c.get("/builds/999/state").status_code == 404
