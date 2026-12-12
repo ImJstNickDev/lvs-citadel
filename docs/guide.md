@@ -311,7 +311,7 @@ license step when activation fails.
 | Commands always take about 5 minutes while the tablet is online | The live channel is not getting through: the reverse proxy lacks WebSocket support ([README](../README.md#deploy)). |
 | Remote screen, files or terminal do not connect | Same cause: WebSockets in the reverse proxy. |
 | A Wi-Fi change was *rolled back* | The tablet could not reach Citadel with the new settings for 10 minutes and went back to the old ones, as designed. |
-| *Images* warns that the address is local | An image built with `localhost` or a private IP will not reach Citadel outside that network: set `CITADEL_PUBLIC_URL` to the HTTPS domain before building. |
+| *Images* warns that the address is local | An image built with `localhost` or a private IP will not reach Citadel outside that network: in *Administration → Instance* set the public URL to the HTTPS domain, then rebuild. |
 | A build failed | The message is on the build; often the release folder is incomplete or LVS Sentinel is missing from **Apps**. |
 | A release import stopped | Reload the page and pick the same file again: it resumes where it got to. |
 | The disk fills up with images | *Images → Space* lists what can go (older images, failed builds, unused base archives); the ones on tablets stay. |

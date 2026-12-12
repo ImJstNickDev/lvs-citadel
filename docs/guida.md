@@ -317,7 +317,7 @@ messaggi compaiono nel passo della licenza se l'attivazione non riesce.
 | I comandi ci mettono sempre circa 5 minuti anche con il tablet online | Il canale in tempo reale non passa: nel reverse proxy mancano i WebSocket ([README](../README.md#deploy)). |
 | Schermo remoto, file o terminale non si collegano | Stessa causa: i WebSocket nel reverse proxy. |
 | Una modifica al Wi-Fi è stata *annullata* | Con le nuove impostazioni il tablet non ha raggiunto Citadel per 10 minuti ed è tornato a quelle di prima, come previsto. |
-| *Immagini* avvisa che l'indirizzo è locale | Un'immagine costruita con `localhost` o un IP privato non raggiungerà Citadel fuori da quella rete: imposta `CITADEL_PUBLIC_URL` con il dominio HTTPS prima di costruire. |
+| *Immagini* avvisa che l'indirizzo è locale | Un'immagine costruita con `localhost` o un IP privato non raggiungerà Citadel fuori da quella rete: in *Amministrazione → Istanza* imposta come URL pubblico il dominio HTTPS, poi ricostruisci. |
 | Una build è fallita | Il messaggio è sulla build; spesso la cartella della release è incompleta o manca LVS Sentinel in **App**. |
 | Un'importazione di release si è interrotta | Ricarica la pagina e scegli di nuovo lo stesso file: riprende da dove era arrivata. |
 | Il disco si riempie di immagini | *Immagini → Spazio* elenca cosa si può togliere (immagini vecchie, build fallite, archivi base non usati); quelle sui tablet restano. |
