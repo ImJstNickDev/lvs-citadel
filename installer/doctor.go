@@ -95,7 +95,7 @@ func checkCitadel(addr string) (map[string]any, error) {
 	}
 	resp.Body.Close()
 	if resp.StatusCode == 404 {
-		return nil, fmt.Errorf("%s does not offer installer sign-in: it needs LVS Citadel 0.5 or later", hostOf(base))
+		return nil, fmt.Errorf("%s does not offer installer sign-in: it needs LVS Citadel 0.6 or later", hostOf(base))
 	}
 	return map[string]any{"url": base, "host": hostOf(base), "ms": time.Since(start).Milliseconds()}, nil
 }

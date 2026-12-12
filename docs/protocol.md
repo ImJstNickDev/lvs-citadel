@@ -382,12 +382,13 @@ lvs-installer does not flash without `--allow-local-url`, a closed image whose U
 `localhost`: such a tablet could never activate.
 
 
-## lvs-installer sign-in (`/api/installer`, Citadel 0.5)
+## lvs-installer sign-in (`/api/installer`, Citadel 0.6)
 
 Not part of the device protocol: the installer on a PC signs in with a code, the way TV apps
-do, and gets a token that can only list and download images.
+do, and gets a token that can list and download images and show or renew a license's
+activation code.
 
-1. `POST /api/installer/link` `{"client": "lvs-installer 0.5.0 (linux/amd64, host)"}` →
+1. `POST /api/installer/link` `{"client": "lvs-installer 0.6.0 (linux/amd64, host)"}` →
    `{"user_code": "ABCD-EFGH", "device_code", "verification_uri": "<public URL>/connect",
    "verification_uri_complete", "expires_in": 600, "interval": 3}`. At most 5 open codes per
    address (`429 too_many`).
@@ -404,6 +405,8 @@ With `Authorization: Bearer lvi_…`:
 | `GET /api/installer/me` | `{"user", "instance", "expires_at"}` |
 | `GET /api/installer/images` | `{"licenses": [{"license": "0001", "label", "revoked", "image": {"id", "release", "bytes", "sha256", "file", "finished_at"}, "base": {…} or null}], "bases": [{…}]}`: each license's newest finished image with the base archive of its release |
 | `GET /api/installer/builds/{id}` | the archive; `Range` supported to resume |
+| `GET /api/installer/licenses/{number}/activation` | `{"license", "activated", "revoked", "code", "qr_text", "qr_svg"}`: the current activation code (`null` once used or for a revoked license) and its QR |
+| `POST /api/installer/licenses/{number}/activation` | issues a new code like *License → Activation* (audited as `license.activation_code`, detail `installer`); `409 revoked` |
 | `POST /api/installer/logout` | ends the token |
 
 Tokens last 30 days, stop with their user (disabled or deleted) and are listed under *Your

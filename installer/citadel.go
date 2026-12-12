@@ -179,7 +179,7 @@ func startLink(base string) (*link, error) {
 	case code == 429:
 		return nil, errors.New("too many sign-ins waiting from this computer: wait 10 minutes")
 	case code == 404:
-		return nil, fmt.Errorf("%s does not offer installer sign-in: it needs LVS Citadel 0.5 or later", base)
+		return nil, fmt.Errorf("%s does not offer installer sign-in: it needs LVS Citadel 0.6 or later", base)
 	case code != 200 || l.UserCode == "":
 		return nil, fmt.Errorf("%s answered HTTP %d", base, code)
 	}

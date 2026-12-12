@@ -86,6 +86,7 @@ flowchart LR
 | — | Backup and restore, single process and `/healthz`, stackshot, remote screen, file manager, labels and actions on many tablets, sessions, search, first steps, browser tests | **0.4** |
 | M8 | Polish, administrator's guide ([EN](docs/guide.md), [IT](docs/guida.md)), release 0.4 | **0.4** |
 | — | Instance-ready card, build progress, OS releases and wallpapers from the panel, which image each tablet runs and cleanup, app versions per tablet, licenses in bulk with a printable QR sheet, ntfy alerts, common problems in the guide | **0.5** |
+| — | Graphical lvs-installer (Windows, macOS, Linux) and terminal installer; installer sign-in with a code at `/connect`, image download and cache, activation QR at the end; `lvs-installer doctor` | **0.6** |
 
 ## Deploy
 
@@ -96,7 +97,7 @@ It expects an existing reverse proxy (e.g. Nginx Proxy Manager) for TLS. Copy
 ```yaml
 services:
   web:
-    image: ghcr.io/imjstnickdev/lvs-citadel:0.5   # pin a release tag
+    image: ghcr.io/imjstnickdev/lvs-citadel:0.6   # pin a release tag
     command: ["web"]
     restart: unless-stopped
     env_file: .env
@@ -191,6 +192,9 @@ activate a license again (after a reset or on a replacement tablet), issue a new
 
 At the first boot Android's setup asks for the license QR code; when setup ends, Sentinel
 applies the release's device profile (settings, Home, wallpapers, apps, disabled packages).
+
+Upgrading to 0.6 (from 0.5): change the image tag to `:0.6` and `docker compose pull && docker compose up -d`;
+the migration adds the table of connected installers. Nothing else changes.
 
 Upgrading to 0.5 (from 0.4): change the image tag to `:0.5` and `docker compose pull && docker compose up -d`.
 Database migrations run by themselves at start; nothing else changes in `compose.yaml` or `.env`.
