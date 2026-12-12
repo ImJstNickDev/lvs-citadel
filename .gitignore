@@ -15,5 +15,7 @@ __pycache__/
 *.py[cod]
 .venv/
 /installer/dist/
+/installer/installer
+/installer/installer.exe
 *.egg-info/
 /e2e-artifacts/
