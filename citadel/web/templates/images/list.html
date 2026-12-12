@@ -108,20 +108,99 @@
 </section>
 
 <section class="tabpanel" data-panel="branding">
-  <section class="card">
-    {% if branding %}
-    <p class="muted">{{ t('image.branding_help') }}</p>
-    <div class="previews">
-      {% for kind in ['home', 'lock'] if kind in branding %}
-      <figure><img src="/branding/{{ kind }}.png?license=1" alt="{{ t('image.wallpaper_' ~ kind) }}" width="1280" height="800" loading="lazy"><figcaption class="muted small">{{ t('image.wallpaper_' ~ kind) }} · 0001</figcaption></figure>
-      {% endfor %}
+  {% set can_edit = user.role == 'owner' %}
+  <section class="card branding-editor" id="branding-editor">
+    <div class="be-head">
+      <div>
+        <h2>{{ icon('eye') }} {{ t('image.branding') }}</h2>
+        <p class="muted small">{{ t('branding.help') }}</p>
+        {% if branding_error %}<p class="danger-text small">{{ branding_error }}</p>{% endif %}
+      </div>
+{% if can_edit %}      <label class="be-number">{{ t('branding.preview_for') }}
+        <select data-preview-number>{% for n in preview_numbers %}<option value="{{ n }}">{{ '%04d' % n }}</option>{% endfor %}</select></label>{% endif %}
     </div>
-    {% elif branding_error %}
-    <p class="danger-text">{{ branding_error }}</p>
-    {% else %}
-    <div class="empty">{{ icon('eye') }}<p>{{ t('image.no_branding') }}</p></div>
-    {% endif %}
+
+    {% if not can_edit %}<p class="muted small">{{ icon('lock') }} {{ t('branding.owner_only') }}</p>{% endif %}
+    {% if can_edit %}<div class="be-font">
+      <span class="be-font-name">{{ icon('file') }} <strong>{{ t('branding.font') }}</strong>
+        <span class="muted small">{{ font if font else t('branding.font_default') }}</span></span>
+      <form method="post" action="/branding/font" enctype="multipart/form-data" class="inline" data-autosubmit>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="file-btn">{{ icon('upload') }} {{ t('branding.font_upload') }}
+          <input type="file" name="file" accept=".ttf,.otf,font/ttf,font/otf" hidden></label>
+        <noscript><button type="submit" class="secondary small">{{ t('common.save') }}</button></noscript>
+      </form>
+      {% if font %}<form method="post" action="/branding/font/delete" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="link small">{{ t('branding.font_reset') }}</button></form>{% endif %}
+    </div>{% endif %}
+
+    {% for kind in ['home', 'lock'] %}{% set l = layers.get(kind) %}
+    <div class="be-kind" data-kind="{{ kind }}">
+      <div class="be-kind-head">
+        <h3>{{ icon('home' if kind == 'home' else 'lock') }} {{ t('image.wallpaper_' ~ kind) }}</h3>
+        {% if l %}<span class="muted small mono">{{ l.w }} × {{ l.h }}{% if (l.w, l.h) != (1280, 800) %} · <span class="warn-text">{{ t('branding.size_hint') }}</span>{% endif %}</span>{% endif %}
+      </div>
+      {% if l %}
+      <div class="be-grid{% if not can_edit %} view-only{% endif %}">
+        <figure class="be-preview"{% if can_edit %} title="{{ t('branding.click_hint') }}"{% endif %}>
+          <span class="be-canvas"><img src="/branding/{{ kind }}.png?license={{ preview_numbers[0] }}" alt="{{ t('image.wallpaper_' ~ kind) }}" width="{{ l.w or 1280 }}" height="{{ l.h or 800 }}" data-preview-img data-w="{{ l.w }}" data-h="{{ l.h }}">
+          {% if can_edit %}<span class="be-dot" data-preview-dot></span>{% endif %}</span>
+          {% if can_edit %}<figcaption class="muted small">{{ icon('pointer') }} {{ t('branding.click_hint') }}</figcaption>{% endif %}
+        </figure>
+        {% if can_edit %}<form method="post" action="/branding/{{ kind }}/settings" class="stack be-form" data-brand-form>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label>{{ t('branding.text') }}
+            <input type="text" name="text" value="{{ l.text }}" maxlength="80" required spellcheck="false">
+            <small class="muted">{{ t('branding.text_help') }}</small></label>
+          <div class="be-row">
+            <label>X <input type="number" name="x" value="{{ l.x }}" min="0" max="{{ l.w }}" required></label>
+            <label>Y <input type="number" name="y" value="{{ l.y }}" min="0" max="{{ l.h }}" required></label>
+            <label>{{ t('branding.color') }} <input type="color" name="fill" value="{{ l.hex }}"></label>
+          </div>
+          <label>{{ t('branding.size') }}
+            <span class="range-row"><input type="range" name="size" min="6" max="120" value="{{ l.size }}"><output class="mono small">{{ l.size }}</output></span></label>
+          <label>{{ t('branding.tracking') }}
+            <span class="range-row"><input type="range" name="tracking" min="-2" max="30" step="0.5" value="{{ l.tracking or 0 }}"><output class="mono small">{{ l.tracking or 0 }}</output></span></label>
+          <fieldset class="seg-radio" aria-label="{{ t('branding.align') }}">
+            {% for a in ['left', 'center', 'right'] %}
+            <label><input type="radio" name="align" value="{{ a }}" {% if (l.align or 'left') == a %}checked{% endif %}><span>{{ t('branding.align_' ~ a) }}</span></label>
+            {% endfor %}
+          </fieldset>
+          <div class="form-foot be-actions">
+            <span class="muted small" data-dirty hidden>{{ t('branding.unsaved') }}</span>
+            <button type="submit" class="primary small">{{ icon('check') }} {{ t('common.save') }}</button>
+          </div>
+        </form>{% endif %}
+      </div>
+      {% if can_edit %}<div class="be-files">
+        <form method="post" action="/branding/{{ kind }}/template" enctype="multipart/form-data" class="inline" data-autosubmit>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label class="file-btn">{{ icon('upload') }} {{ t('branding.replace') }}
+            <input type="file" name="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+          <noscript><button type="submit" class="secondary small">{{ t('common.save') }}</button></noscript>
+        </form>
+        <form method="post" action="/branding/{{ kind }}/delete" class="inline" data-confirm="{{ t('branding.confirm_remove') }}" data-confirm-ok="{{ t('common.delete') }}" data-danger>
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="link small danger-text">{{ t('branding.remove') }}</button>
+        </form>
+      </div>{% endif %}
+      {% elif not can_edit %}
+      <p class="muted small">{{ t('branding.none_kind') }}</p>
+      {% else %}
+      <form method="post" action="/branding/{{ kind }}/template" enctype="multipart/form-data" class="be-empty" data-autosubmit>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="be-drop">{{ icon('upload') }}<strong>{{ t('branding.add') }}</strong>
+          <span class="muted small">{{ t('branding.add_help') }}</span>
+          <input type="file" name="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+        <noscript><button type="submit" class="secondary small">{{ t('common.save') }}</button></noscript>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <p class="muted small">{{ t('branding.rebuild') }}</p>
   </section>
 </section>
 {% endblock %}
-{% block scripts %}{% if user.role == 'owner' %}<script src="/static/releases.js?v={{ asset_v }}"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if user.role == 'owner' %}<script src="/static/releases.js?v={{ asset_v }}"></script>{% endif %}
+{% if user.role == 'owner' %}<script src="/static/branding.js?v={{ asset_v }}"></script>{% endif %}{% endblock %}

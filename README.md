@@ -180,8 +180,10 @@ activate a license again (after a reset or on a replacement tablet), issue a new
    makes `base-<release>.lvsimg`, the same for every tablet.
 2. **Apps.** Upload APKs under *Apps*: LVS Sentinel (required) and any app to preinstall. The
    newest version of each package is used.
-3. **Wallpapers** (optional). `data/branding/branding.json` with a Home and a lock-screen
-   template; Citadel adds the license number (format in `citadel/imaging/wallpaper.py`).
+3. **Wallpapers** (optional). Under *Images → Wallpapers* (Owner): a Home and a lock-screen
+   picture, an optional font, and the text with the license number placed on a live
+   preview. Stored in `data/branding/` (`branding.json`, format in
+   `citadel/imaging/wallpaper.py`; editing the files by hand still works).
 4. **Device image.** On the license page choose the release and the apps, then *Build image*
    (seconds). Download the `.lvsimg` and flash it with
    [`lvs-installer`](installer/) together with the base archive.

@@ -21,6 +21,7 @@ _PREFIXES = (
     ("image.", "images"),
     ("app.", "images"),
     ("release.", "images"),
+    ("branding.", "images"),
     ("login", "access"),
     ("account.", "access"),
     ("user.", "access"),

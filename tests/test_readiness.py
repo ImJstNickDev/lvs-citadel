@@ -101,9 +101,9 @@ def test_card_when_images_are_ready(cfg, owner_client):
     add_branding(cfg)
     page = c.get("/").text
     assert f"Not built yet for {rel.name}" in page and "0.2.0 in the app catalogue" in page
-    assert "Templates in data/branding/" in page
+    assert "every image gets the tablet" in page
     c.post(f"/images/{rel.name}/base", data={"csrf": csrf_of(page)})
     run_worker(cfg)
     assert f"Built for {rel.name}" in c.get("/").text
     (cfg.branding_dir / "branding.json").write_text("{not json")
-    assert "data/branding/ has an error" in c.get("/").text
+    assert "wallpaper settings have an error" in c.get("/").text

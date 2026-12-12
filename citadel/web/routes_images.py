@@ -58,8 +58,20 @@ async def images(request: Request):
     except wallpaper.BrandingError as e:
         spec, branding_error = None, str(e)
     imports = deps.conn(request).execute("SELECT * FROM imports ORDER BY id DESC LIMIT 8").fetchall()
+    edit = wallpaper.read_spec(cfg.branding_dir)
+    layers = {}
+    for kind in wallpaper.KINDS:
+        if isinstance(edit.get(kind), dict):
+            layer = edit[kind]
+            try:
+                w, h = wallpaper.template_size(cfg.branding_dir, layer)
+            except (OSError, KeyError):
+                w, h = 0, 0
+            layers[kind] = {**layer, "w": w, "h": h, "hex": wallpaper.hex_color(layer.get("fill"))}
+    numbers = [r[0] for r in deps.conn(request).execute("SELECT number FROM licenses ORDER BY number LIMIT 500")]
     return deps.render(request, "images/list.html", releases=rels, bases=bases, recent=recent, branding=spec,
-                       branding_error=branding_error, imports=imports,
+                       branding_error=branding_error, imports=imports, layers=layers,
+                       font=edit.get("font"), preview_numbers=numbers or [1],
                        import_received={r["id"]: importer.received(cfg, r["id"]) for r in imports
                                         if r["state"] == "uploading"},
                        error=request.query_params.get("error"),
@@ -215,18 +227,132 @@ async def import_state(request: Request, import_id: int):
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
+PREVIEW_KEYS = ("text", "x", "y", "size", "fill", "tracking", "align")
+
+
 @router.get("/branding/{kind}.png")
 async def branding_preview(request: Request, kind: str, license: int = 1):
+    """A wallpaper with a license number; with text settings in the query, a preview of them
+    (not saved)."""
     deps.user(request)
     cfg = _cfg(request)
-    try:
-        spec = wallpaper.load(cfg.branding_dir)
-    except wallpaper.BrandingError:
-        spec = None
-    if spec is None or kind not in wallpaper.KINDS or kind not in spec or not 1 <= license <= 9999:
+    spec = wallpaper.read_spec(cfg.branding_dir)
+    if kind not in wallpaper.KINDS or kind not in spec or not 1 <= license <= 9999:
         raise HTTPException(status_code=404)
-    return Response(wallpaper.render(cfg.branding_dir, spec, kind, license_id(license)), media_type="image/png",
-                    headers={"Cache-Control": "private, max-age=60"})
+    layer = spec[kind]
+    try:
+        size = wallpaper.template_size(cfg.branding_dir, layer)
+        q = {k: v for k, v in request.query_params.items() if k in PREVIEW_KEYS}
+        if q:
+            layer = wallpaper.layer_from_form(q, layer, size)
+        png = wallpaper.render_layer(cfg.branding_dir, spec, layer, license_id(license))
+    except (wallpaper.BrandingError, OSError, KeyError, ValueError):
+        raise HTTPException(status_code=422) from None
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=60"})
+
+
+def _branding_back(notice: str | None = None, error: str | None = None) -> RedirectResponse:
+    q = f"?notice={notice}" if notice else f"?error={error}" if error else ""
+    return RedirectResponse(f"/images{q}#branding", status_code=303)
+
+
+async def _upload_bytes(data, limit: int) -> bytes | None:
+    upload = data.get("file")
+    if not isinstance(upload, UploadFile) or not upload.filename:
+        return None
+    out = await upload.read(limit + 1)
+    return out if len(out) <= limit else b""
+
+
+@router.post("/branding/font")
+async def branding_font(request: Request):
+    me = deps.owner(request)
+    data = await deps.form_multi(request)
+    raw = await _upload_bytes(data, wallpaper.MAX_FONT)
+    if not raw:
+        return _branding_back(error="branding.font_invalid")
+    cfg = _cfg(request)
+    try:
+        name = wallpaper.save_font(cfg.branding_dir, raw)
+    except wallpaper.BrandingError as e:
+        return _branding_back(error=str(e))
+    spec = wallpaper.read_spec(cfg.branding_dir)
+    spec["font"] = name
+    wallpaper.write_spec(cfg.branding_dir, spec)
+    db.audit(deps.conn(request), "branding.font", user=me, target=name, ip=deps.client_ip(request))
+    return _branding_back(notice="branding.saved")
+
+
+@router.post("/branding/font/delete")
+async def branding_font_delete(request: Request):
+    me = deps.owner(request)
+    await deps.form(request)
+    cfg = _cfg(request)
+    spec = wallpaper.read_spec(cfg.branding_dir)
+    spec.pop("font", None)
+    wallpaper.write_spec(cfg.branding_dir, spec)
+    for name in wallpaper.FONT_NAMES:
+        (cfg.branding_dir / name).unlink(missing_ok=True)
+    db.audit(deps.conn(request), "branding.font_removed", user=me, ip=deps.client_ip(request))
+    return _branding_back(notice="branding.removed")
+
+
+@router.post("/branding/{kind}/template")
+async def branding_template(request: Request, kind: str):
+    me = deps.owner(request)
+    data = await deps.form_multi(request)
+    if kind not in wallpaper.KINDS:
+        raise HTTPException(status_code=404)
+    raw = await _upload_bytes(data, wallpaper.MAX_TEMPLATE)
+    if not raw:
+        return _branding_back(error="branding.template_invalid")
+    cfg = _cfg(request)
+    try:
+        size = wallpaper.save_template(cfg.branding_dir, kind, raw)
+    except wallpaper.BrandingError as e:
+        return _branding_back(error=str(e))
+    spec = wallpaper.read_spec(cfg.branding_dir)
+    spec[kind] = {**(spec.get(kind) or wallpaper.default_layer(kind, size)), "template": f"{kind}.png"}
+    wallpaper.write_spec(cfg.branding_dir, spec)
+    db.audit(deps.conn(request), "branding.template", user=me, target=kind, detail=f"{size[0]}x{size[1]}",
+             ip=deps.client_ip(request))
+    return _branding_back(notice="branding.saved")
+
+
+@router.post("/branding/{kind}/settings")
+async def branding_settings(request: Request, kind: str):
+    me = deps.owner(request)
+    data = await deps.form(request)
+    cfg = _cfg(request)
+    spec = wallpaper.read_spec(cfg.branding_dir)
+    if kind not in wallpaper.KINDS or kind not in spec:
+        raise HTTPException(status_code=404)
+    try:
+        spec[kind] = wallpaper.layer_from_form(data, spec[kind], wallpaper.template_size(cfg.branding_dir, spec[kind]))
+    except wallpaper.BrandingError as e:
+        return _branding_back(error=str(e))
+    except OSError:
+        return _branding_back(error="branding.template_invalid")
+    wallpaper.write_spec(cfg.branding_dir, spec)
+    db.audit(deps.conn(request), "branding.settings", user=me, target=kind, detail=spec[kind]["text"],
+             ip=deps.client_ip(request))
+    return _branding_back(notice="branding.saved")
+
+
+@router.post("/branding/{kind}/delete")
+async def branding_delete(request: Request, kind: str):
+    me = deps.owner(request)
+    await deps.form(request)
+    cfg = _cfg(request)
+    spec = wallpaper.read_spec(cfg.branding_dir)
+    if kind not in wallpaper.KINDS or kind not in spec:
+        raise HTTPException(status_code=404)
+    layer = spec.pop(kind)
+    wallpaper.write_spec(cfg.branding_dir, spec)
+    if wallpaper.FILE_RE.match(str(layer.get("template", ""))):
+        (cfg.branding_dir / layer["template"]).unlink(missing_ok=True)
+    db.audit(deps.conn(request), "branding.removed", user=me, target=kind, ip=deps.client_ip(request))
+    return _branding_back(notice="branding.removed")
 
 
 # --- license builds --------------------------------------------------------------------

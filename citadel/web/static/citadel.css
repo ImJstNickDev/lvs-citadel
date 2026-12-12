@@ -1665,3 +1665,47 @@ html body dialog.dlg-palette { max-width: min(640px, calc(100vw - 2rem)); margin
 .upload-live progress::-webkit-progress-value { background: linear-gradient(90deg, var(--red), var(--red-2)); transition: width .3s ease; }
 .upload-live progress::-moz-progress-bar { background: linear-gradient(90deg, var(--red), var(--red-2)); }
 .imports { margin-top: .4rem; }
+
+/* Images → Wallpapers editor */
+.be-head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.be-head h2 { margin: 0; }
+.be-number { display: flex; flex-direction: column; gap: .25rem; font-size: .82rem; color: var(--muted); }
+.be-font { display: flex; align-items: center; gap: .6rem 1rem; flex-wrap: wrap; margin: 1rem 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 10px; }
+.be-font-name { display: inline-flex; align-items: center; gap: .45rem; flex: 1; min-width: 12rem; }
+.be-kind { padding: 1rem 0; border-top: 1px solid var(--line); }
+.be-kind-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .7rem; }
+.be-kind-head h3 { margin: 0; display: inline-flex; align-items: center; gap: .45rem; }
+.be-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 1fr); gap: 1.2rem; align-items: start; }
+.be-grid.view-only { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
+.be-grid.view-only img { cursor: default; }
+@media (max-width: 900px) { .be-grid { grid-template-columns: 1fr; } }
+.be-preview { margin: 0; }
+.be-canvas { position: relative; display: block; }
+.be-preview img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; cursor: crosshair;
+  transition: opacity .2s; }
+.be-kind.bad .be-preview img { opacity: .45; }
+.be-preview figcaption { display: flex; align-items: center; gap: .35rem; margin-top: .4rem; }
+.be-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; pointer-events: none;
+  border: 2px solid var(--red-2); box-shadow: 0 0 0 3px rgba(0, 0, 0, .45); transition: left .15s ease, top .15s ease; }
+.be-form { gap: .7rem; }
+.be-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .6rem; }
+.be-form input[type=range] { width: 100%; accent-color: var(--red); }
+.be-form input[type=color] { width: 100%; height: 2.3rem; padding: .15rem; background: transparent; border: 1px solid var(--line); border-radius: 8px; }
+.be-actions { display: flex; align-items: center; justify-content: flex-end; gap: .8rem; }
+.be-files { display: flex; gap: .8rem; align-items: center; margin-top: .7rem; }
+label.file-btn { flex-direction: row; display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; font-weight: 550;
+  padding: .3rem .7rem; min-height: 30px; font-size: .82rem; border-radius: var(--radius-s); white-space: nowrap;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--line-2); transition: background .15s, border-color .15s; }
+label.file-btn:hover { border-color: var(--line-3); background: var(--surface-3); }
+label.file-btn:focus-within { outline: 2px solid var(--red-line); outline-offset: 2px; }
+
+.be-empty { margin: 0; }
+label.be-drop { display: flex; flex-direction: column; align-items: center; gap: .35rem; padding: 1.4rem; border: 1.5px dashed var(--line); border-radius: 12px;
+  cursor: pointer; text-align: center; transition: border-color .2s, background .2s; }
+.be-drop:hover { border-color: var(--red-line); background: var(--red-soft); }
+.seg-radio { display: inline-flex; flex-direction: row; align-self: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 2px; margin: 0; gap: 2px; }
+.seg-radio label { margin: 0; display: inline-flex; flex-direction: row; }
+.seg-radio input { position: absolute; opacity: 0; pointer-events: none; }
+.seg-radio span { display: inline-block; padding: .3rem .7rem; border-radius: 6px; font-size: .82rem; cursor: pointer; color: var(--muted); transition: background .15s, color .15s; }
+.seg-radio input:checked + span { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.seg-radio input:focus-visible + span { outline: 2px solid var(--red-line); }

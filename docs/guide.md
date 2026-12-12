@@ -69,10 +69,12 @@ is fixed; when everything passes it shrinks to one line.
 2. **Apps** (**Apps**): upload the APKs, **LVS Sentinel** first (it always goes in), then the
    apps to preinstall. The newest version of each app is the one used.
 3. **Wallpapers** (optional): one template per screen plus the tablet's number, written on
-   it by Citadel for every image. For now they are files on the server, not uploads: put
-   `branding.json`, the two templates and the font in `data/branding/` (format in the
-   [README](../README.md)); **Images → Wallpapers** shows a preview. Without them the
-   images carry no wallpapers. Build the images after adding them.
+   it by Citadel for every image. Under **Images → Wallpapers** (Owner) add a picture for
+   the Home screen and one for the lock screen (PNG, JPEG or WebP, ideally 1280 × 800) and,
+   if you like, a font. Then write the text (`{license}` becomes the number), click the
+   picture where it should go and adjust size, colour, spacing and alignment: the preview
+   follows at once, with the number of a real license. Nothing changes until *Save*.
+   Without wallpapers the images keep Android's. Build the images again after a change.
 4. **The tablet's image.** On the license's page, tab **License → Device image**: choose the
    release and the apps, then *Build image*. It takes a few seconds; the result
    (`0001-N.lvsimg`, tens of MB) appears below, ready to download, with an **Install on the

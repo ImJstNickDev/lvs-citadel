@@ -69,10 +69,13 @@ dice cosa non va e porta dove si risolve; quando è tutto a posto si riduce a un
 2. **App** (**App**): carica gli APK, prima **LVS Sentinel** (c'è sempre), poi le app da
    preinstallare. Di ogni app si usa la versione più recente.
 3. **Sfondi** (facoltativi): un modello per schermata più il numero del tablet, che Citadel ci
-   scrive sopra a ogni immagine. Per ora sono file sul server, non si caricano dal pannello:
-   metti `branding.json`, i due modelli e il font in `data/branding/` (formato nel
-   [README](../README.md)); **Immagini → Sfondi** ne mostra l'anteprima. Senza, le immagini
-   non hanno sfondi. Costruisci le immagini dopo averli aggiunti.
+   scrive sopra a ogni immagine. In **Immagini → Sfondi** (Proprietario) aggiungi
+   un'immagine per la schermata Home e una per quella di blocco (PNG, JPEG o WebP, meglio se
+   1280 × 800) e, se vuoi, un font. Poi scrivi il testo (`{license}` diventa il numero), fai
+   clic sull'immagine dove deve stare e regola dimensione, colore, spaziatura e
+   allineamento: l'anteprima segue subito, con il numero di una licenza vera. Non cambia
+   nulla finché non premi *Salva*. Senza sfondi le immagini tengono quelli di Android.
+   Ricrea le immagini dopo una modifica.
 4. **L'immagine del tablet.** Nella pagina della licenza, scheda **Licenza → Immagine del
    dispositivo**: scegli release e app, poi *Crea l'immagine*. Bastano pochi secondi; il
    risultato (`0001-N.lvsimg`, decine di MB) compare sotto, pronto da scaricare, con il
