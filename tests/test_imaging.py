@@ -392,3 +392,42 @@ def test_build_state_while_running(cfg, owner_client):
     finally:
         c.app.state.worker = None
     assert c.get("/builds/999/state").status_code == 404
+
+
+def test_parallel_deflate_is_valid_and_independent_of_threads(tmp_path, monkeypatch):
+    from citadel.imaging import pdeflate
+    import random
+    rnd = random.Random(7)
+    # compressible and incompressible parts, not a multiple of the piece size
+    data = (b"\0" * (5 << 20)) + bytes(rnd.getrandbits(8) for _ in range(300_000)) + (b"LVS" * 3_000_000)
+    outs = []
+    for threads in (2, 5):
+        monkeypatch.setattr(pdeflate, "workers", lambda n=threads: n)
+        path = tmp_path / f"t{threads}.zip"
+        with zipfile.ZipFile(path, "w", allowZip64=True) as z, pdeflate.deflating() as open_entry:
+            with open_entry(z, builder._info("big.img")) as dst:
+                for i in range(0, len(data), 1 << 20):      # written in odd-sized pieces
+                    dst.write(data[i:i + (1 << 20)])
+        with zipfile.ZipFile(path) as z:
+            assert z.testzip() is None and z.read("big.img") == data
+            info = z.getinfo("big.img")
+            assert info.compress_type == zipfile.ZIP_DEFLATED and info.compress_size < len(data) // 2
+        outs.append(path.read_bytes())
+    assert outs[0] == outs[1]
+
+
+def test_delta_hashes_the_target_in_the_same_pass(tmp_path):
+    import hashlib
+    base, target = tmp_path / "base.img", tmp_path / "target.img"
+    blob = os.urandom(3 * sparse.WINDOW // 2)
+    base.write_bytes(blob)
+    changed = bytearray(blob)
+    changed[sparse.BLK * 5:sparse.BLK * 6] = b"x" * sparse.BLK
+    target.write_bytes(bytes(changed))
+    h = hashlib.sha256()
+    sparse.make_delta(base, target, tmp_path / "d.simg", target_hash=h)
+    assert h.hexdigest() == hashlib.sha256(changed).hexdigest()
+    copy = tmp_path / "copy.img"
+    copy.write_bytes(blob)
+    sparse.apply_delta(copy, tmp_path / "d.simg")
+    assert copy.read_bytes() == bytes(changed)

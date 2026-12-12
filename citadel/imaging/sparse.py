@@ -7,7 +7,11 @@ byte-identical to TARGET.
 """
 import hashlib
 import os
+import queue
 import struct
+import threading
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 MAGIC = 0xED26FF3A
@@ -31,13 +35,52 @@ def sha256_file(path: Path, on_bytes=None) -> str:
     return h.hexdigest()
 
 
-def _changed_runs(base: Path, target: Path, size: int, on_bytes=None):
-    """Yield (first_block, [blocks]) for runs of consecutive changed blocks."""
+def _windows(base: Path, target: Path):
+    """(base, target) windows, read ahead on a thread so the disk works while we compare."""
+    q: queue.Queue = queue.Queue(maxsize=4)
+    stop = threading.Event()
+
+    def reader() -> None:
+        try:
+            with open(base, "rb") as fb, open(target, "rb") as ft:
+                while not stop.is_set():
+                    b = ft.read(WINDOW)
+                    if not b:
+                        break
+                    q.put((fb.read(len(b)), b))
+            q.put(None)
+        except BaseException as e:  # noqa: BLE001 - handed to the consumer
+            q.put(e)
+
+    t = threading.Thread(target=reader, name="delta-read", daemon=True)
+    t.start()
+    try:
+        while (item := q.get()) is not None:
+            if isinstance(item, BaseException):
+                raise item
+            yield item
+    finally:
+        stop.set()
+        while t.is_alive():                    # unblock a reader waiting on a full queue
+            try:
+                q.get_nowait()
+            except queue.Empty:
+                t.join(0.05)
+
+
+def _changed_runs(base: Path, target: Path, size: int, on_bytes=None, target_hash=None):
+    """Yield (first_block, [blocks]) for runs of consecutive changed blocks. target_hash, a
+    hashlib object, gets the target's bytes on a thread of its own (one read for both)."""
     run_start, run = None, []
-    with open(base, "rb") as fb, open(target, "rb") as ft:
+    hasher = ThreadPoolExecutor(max_workers=1, thread_name_prefix="delta-hash") if target_hash else None
+    hashing: deque = deque()
+    try:
         off = 0
-        while off < size:
-            a, b = fb.read(WINDOW), ft.read(WINDOW)
+        for a, b in _windows(base, target):
+            if hasher:
+                hashing.append(hasher.submit(target_hash.update, b))   # one worker: in order
+                if len(hashing) > 4:                    # bounds memory if hashing falls behind
+                    hashing.popleft().result()
             if a != b:
                 for i in range(0, len(b), BLK):
                     if a[i:i + BLK] != b[i:i + BLK]:
@@ -51,6 +94,13 @@ def _changed_runs(base: Path, target: Path, size: int, on_bytes=None):
             off += len(b)
             if on_bytes:
                 on_bytes(len(b))
+        if off != size:
+            raise SparseError("the target changed size while reading")
+        for f in hashing:
+            f.result()
+    finally:
+        if hasher:
+            hasher.shutdown(wait=True)
     if run:
         yield run_start, run
 
@@ -60,13 +110,14 @@ def _fill_word(block: bytes) -> bytes | None:
     return w if block == w * (BLK // 4) else None
 
 
-def make_delta(base: Path, target: Path, out: Path, on_bytes=None) -> dict:
+def make_delta(base: Path, target: Path, out: Path, on_bytes=None, target_hash=None) -> dict:
+    """Writes the delta; target_hash (hashlib object), if given, ends up with the target's hash."""
     size = os.path.getsize(target)
     if size != os.path.getsize(base) or size % BLK:
         raise SparseError("base and target must have the same size, a multiple of 4096")
     total = size // BLK
     chunks, cursor, raw_blocks = [], 0, 0
-    for start, blocks in _changed_runs(base, target, size, on_bytes):
+    for start, blocks in _changed_runs(base, target, size, on_bytes, target_hash):
         if start > cursor:
             chunks.append((DONT_CARE, start - cursor, b""))
         i = 0

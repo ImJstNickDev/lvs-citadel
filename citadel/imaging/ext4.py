@@ -8,6 +8,7 @@ import hashlib
 import os
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -44,6 +45,30 @@ def exists(image: Path, path: str) -> bool:
     return r.returncode == 0 and b"File not found" not in r.stderr and r.stdout.strip() != b""
 
 
+def _script_output(image: Path, commands: list[str]) -> dict[str, bytes]:
+    """Runs read-only commands in one debugfs (one opening of the image) and splits stdout by
+    command: in a script debugfs echoes each one as "debugfs: <command>"."""
+    r = _debugfs(image, "-f", "-", script="\n".join(commands) + "\n")
+    out: dict[str, bytes] = {}
+    current = None
+    data = r.stdout.encode() if isinstance(r.stdout, str) else r.stdout     # text mode with a script
+    for line in data.splitlines(keepends=True):
+        if line.startswith(b"debugfs: "):
+            current = line[9:].rstrip(b"\n").decode()
+            out[current] = b""
+        elif current is not None:
+            out[current] += line
+    return out
+
+
+def exists_many(image: Path, paths: list[str]) -> dict[str, bool]:
+    for p in paths:
+        if not SAFE.match(p):
+            raise Ext4Error(f"unsupported path {p!r}")
+    out = _script_output(image, [f"stat {p}" for p in paths])
+    return {p: b"Inode:" in out.get(f"stat {p}", b"") for p in paths}
+
+
 def read(image: Path, path: str) -> bytes:
     r = _debugfs(image, "-R", f"cat {path}")
     if r.returncode != 0 or (not r.stdout and b"File not found" in r.stderr):
@@ -71,6 +96,12 @@ def write_files(image: Path, entries: list[Entry], workdir: Path) -> None:
         lines += [f"sif {path} {f} {FIXED_TIME}" for f in ("atime", "mtime", "ctime", "crtime")]
         return lines + [f"ea_set -f {label_file(label)} {path} security.selinux"]
 
+    wanted = set()
+    for e in entries:
+        wanted.add(e.path)
+        wanted.update(str(d) for d in PurePosixPath(e.path).parents if str(d) not in ("/", "/system"))
+    present = exists_many(image, sorted(wanted))           # one debugfs instead of one per path
+
     script, made, created, parents = [], set(), set(), set()
     for e in sorted(entries, key=lambda x: x.path):
         p = PurePosixPath(e.path)
@@ -78,14 +109,14 @@ def write_files(image: Path, entries: list[Entry], workdir: Path) -> None:
         for d in reversed(p.parents):
             if str(d) in ("/", "/system") or str(d) in made:
                 continue
-            if not exists(image, str(d)):
+            if not present[str(d)]:
                 missing.append(str(d))
             made.add(str(d))
         for d in missing:
             script += [f"mkdir {d}"] + meta(d, 0o40755)
             created.add(d)
         parents.add(str(p.parent))
-        if exists(image, e.path):
+        if present[e.path]:
             script.append(f"rm {e.path}")
         script.append(f"write {e.source.resolve()} {e.path}")
         script += meta(e.path, 0o100000 | e.mode, e.label)
@@ -152,8 +183,20 @@ def fsck(image: Path) -> None:
 
 
 def verify(image: Path, entries: list[Entry]) -> None:
-    for e in entries:
-        got = hashlib.sha256(read(image, e.path)).hexdigest()
-        want = hashlib.sha256(e.source.read_bytes()).hexdigest()
-        if got != want:
-            raise Ext4Error(f"{e.path}: content differs after write")
+    """Every entry reads back identical (all dumped by one debugfs)."""
+    with tempfile.TemporaryDirectory(prefix="ext4-verify-") as d:
+        _script_output(image, [f"dump {e.path} {d}/{i}" for i, e in enumerate(entries)])
+        for i, e in enumerate(entries):
+            got_file = Path(d) / str(i)
+            if not got_file.exists():
+                raise Ext4Error(f"cannot read {e.path}")
+            if _sha256(got_file) != _sha256(e.source):
+                raise Ext4Error(f"{e.path}: content differs after write")
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
