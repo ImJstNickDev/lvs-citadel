@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -431,3 +432,37 @@ def test_delta_hashes_the_target_in_the_same_pass(tmp_path):
     copy.write_bytes(blob)
     sparse.apply_delta(copy, tmp_path / "d.simg")
     assert copy.read_bytes() == bytes(changed)
+
+
+@needs_e2fs
+def test_metadata_image_gives_the_same_system_as_a_full_copy(tmp_path):
+    # a base whose free blocks hold old data, like a real system image (not zeros)
+    base = tmp_path / "base.img"
+    base.write_bytes(os.urandom(16 << 20))
+    root = tmp_path / "root"
+    (root / "system/product/etc").mkdir(parents=True)
+    (root / "system/product/etc/build.prop").write_text("ro.example=1\n")
+    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-b", "4096", "-E", "nodiscard", "-d", str(root),
+                    str(base), "16M"], check=True, env={**os.environ, "E2FSPROGS_FAKE_TIME": ext4.FAKE_TIME})
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(os.urandom(300_000) + bytes(40_000))       # ends in zeros (a hole in the file)
+    entries = [ext4.Entry("/system/product/app/x/x.apk", payload),
+               ext4.Entry("/system/product/etc/build.prop", payload)]
+    full, meta = tmp_path / "full.img", tmp_path / "meta.img"
+    shutil.copyfile(base, full)
+    assert ext4.metadata_image(base, meta)
+    assert meta.stat().st_blocks * 512 < base.stat().st_size // 4          # holes, not a copy
+    for img in (full, meta):
+        (tmp_path / img.stem).mkdir()
+        ext4.write_files(img, entries, tmp_path / img.stem)
+        ext4.fsck(img)
+        ext4.verify(img, entries)
+    extents = sparse.data_extents(meta)
+    h_full, h_meta, h_alone = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
+    s_full = sparse.make_delta(base, full, tmp_path / "d-full", target_hash=h_full)
+    s_meta = sparse.make_delta(base, meta, tmp_path / "d-meta", overlay=extents)     # overlay ranges only
+    sparse.overlay_hash(base, meta, extents, h_alone)
+    s_both = sparse.make_delta(base, meta, tmp_path / "d-both", target_hash=h_meta, overlay=extents)
+    assert h_full.digest() == h_meta.digest() == h_alone.digest() == hashlib.sha256(full.read_bytes()).digest()
+    assert s_full == s_meta == s_both and s_full["changed_blocks"] > 0
+    assert (tmp_path / "d-full").read_bytes() == (tmp_path / "d-meta").read_bytes() == (tmp_path / "d-both").read_bytes()

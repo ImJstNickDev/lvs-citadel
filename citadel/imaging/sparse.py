@@ -35,19 +35,67 @@ def sha256_file(path: Path, on_bytes=None) -> str:
     return h.hexdigest()
 
 
-def _windows(base: Path, target: Path):
-    """(base, target) windows, read ahead on a thread so the disk works while we compare."""
+def data_extents(path: Path) -> list[tuple[int, int]]:
+    """The parts of a sparse file that hold data, as (start, end) byte ranges rounded out to
+    whole blocks (SEEK_DATA / SEEK_HOLE)."""
+    out: list[tuple[int, int]] = []
+    size = os.path.getsize(path)
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        pos = 0
+        while pos < size:
+            try:
+                start = os.lseek(fd, pos, os.SEEK_DATA)
+            except OSError:                       # ENXIO: only a hole after pos
+                break
+            end = os.lseek(fd, start, os.SEEK_HOLE)
+            start, end = start - start % BLK, min(size, -(-end // BLK) * BLK)
+            if out and start <= out[-1][1]:
+                out[-1] = (out[-1][0], max(out[-1][1], end))
+            else:
+                out.append((start, end))
+            pos = end
+    finally:
+        os.close(fd)
+    return out
+
+
+def _windows(base: Path, target: Path, overlay: list[tuple[int, int]] | None = None):
+    """(base, target) windows, read ahead on a thread so the disk works while we compare.
+    With overlay (data_extents of a sparse target) the target is the base with those ranges
+    of the target file laid over it: only they are read from the target."""
     q: queue.Queue = queue.Queue(maxsize=4)
     stop = threading.Event()
 
     def reader() -> None:
         try:
             with open(base, "rb") as fb, open(target, "rb") as ft:
+                off, ei = 0, 0
                 while not stop.is_set():
-                    b = ft.read(WINDOW)
-                    if not b:
+                    if overlay is None:
+                        b = ft.read(WINDOW)
+                        if not b:
+                            break
+                        q.put((fb.read(len(b)), b))
+                        continue
+                    a = fb.read(WINDOW)
+                    if not a:
                         break
-                    q.put((fb.read(len(b)), b))
+                    end, buf = off + len(a), None
+                    while ei < len(overlay) and overlay[ei][0] < end:
+                        s, e = max(overlay[ei][0], off), min(overlay[ei][1], end)
+                        if s < e:
+                            ft.seek(s)
+                            data = ft.read(e - s)
+                            if len(data) != e - s:
+                                raise SparseError("the target is shorter than the base")
+                            buf = buf if buf is not None else bytearray(a)
+                            buf[s - off:e - off] = data
+                        if overlay[ei][1] > end:
+                            break
+                        ei += 1
+                    q.put((a, a if buf is None else bytes(buf)))
+                    off = end
             q.put(None)
         except BaseException as e:  # noqa: BLE001 - handed to the consumer
             q.put(e)
@@ -68,7 +116,7 @@ def _windows(base: Path, target: Path):
                 t.join(0.05)
 
 
-def _changed_runs(base: Path, target: Path, size: int, on_bytes=None, target_hash=None):
+def _changed_runs(base: Path, target: Path, size: int, on_bytes=None, target_hash=None, overlay=None):
     """Yield (first_block, [blocks]) for runs of consecutive changed blocks. target_hash, a
     hashlib object, gets the target's bytes on a thread of its own (one read for both)."""
     run_start, run = None, []
@@ -76,12 +124,12 @@ def _changed_runs(base: Path, target: Path, size: int, on_bytes=None, target_has
     hashing: deque = deque()
     try:
         off = 0
-        for a, b in _windows(base, target):
+        for a, b in _windows(base, target, overlay):
             if hasher:
                 hashing.append(hasher.submit(target_hash.update, b))   # one worker: in order
                 if len(hashing) > 4:                    # bounds memory if hashing falls behind
                     hashing.popleft().result()
-            if a != b:
+            if a is not b and a != b:
                 for i in range(0, len(b), BLK):
                     if a[i:i + BLK] != b[i:i + BLK]:
                         blk = (off + i) // BLK
@@ -105,19 +153,62 @@ def _changed_runs(base: Path, target: Path, size: int, on_bytes=None, target_has
         yield run_start, run
 
 
+def overlay_hash(base: Path, target: Path, overlay: list[tuple[int, int]], h, on_bytes=None,
+                 stop: threading.Event | None = None) -> None:
+    """Feeds h the target as it would be on the tablet: the base with the overlay laid over it."""
+    for a, b in _windows(base, target, overlay):
+        if stop is not None and stop.is_set():
+            raise SparseError("stopped")
+        h.update(b)
+        if on_bytes:
+            on_bytes(len(b))
+
+
+def _overlay_runs(base: Path, target: Path, overlay: list[tuple[int, int]]):
+    """(first_block, [blocks]) for runs of changed blocks, reading only the overlay's ranges."""
+    run_start, run = None, []
+    with open(base, "rb") as fb, open(target, "rb") as ft:
+        for s, e in overlay:
+            for off in range(s, e, WINDOW):
+                n = min(WINDOW, e - off)
+                fb.seek(off)
+                ft.seek(off)
+                a, b = fb.read(n), ft.read(n)
+                if len(a) != n or len(b) != n:
+                    raise SparseError("the target is shorter than the base")
+                if a == b:
+                    continue
+                for i in range(0, n, BLK):
+                    if a[i:i + BLK] != b[i:i + BLK]:
+                        blk = (off + i) // BLK
+                        if run_start is not None and run_start + len(run) == blk:
+                            run.append(b[i:i + BLK])
+                        else:
+                            if run:
+                                yield run_start, run
+                            run_start, run = blk, [b[i:i + BLK]]
+    if run:
+        yield run_start, run
+
+
 def _fill_word(block: bytes) -> bytes | None:
     w = block[:4]
     return w if block == w * (BLK // 4) else None
 
 
-def make_delta(base: Path, target: Path, out: Path, on_bytes=None, target_hash=None) -> dict:
-    """Writes the delta; target_hash (hashlib object), if given, ends up with the target's hash."""
+def make_delta(base: Path, target: Path, out: Path, on_bytes=None, target_hash=None, overlay=None) -> dict:
+    """Writes the delta; target_hash (hashlib object), if given, ends up with the target's hash.
+    overlay: see _windows (the target is a sparse file holding only what differs)."""
     size = os.path.getsize(target)
     if size != os.path.getsize(base) or size % BLK:
         raise SparseError("base and target must have the same size, a multiple of 4096")
     total = size // BLK
     chunks, cursor, raw_blocks = [], 0, 0
-    for start, blocks in _changed_runs(base, target, size, on_bytes, target_hash):
+    if overlay is not None and target_hash is None:      # only the overlay can differ
+        runs = _overlay_runs(base, target, overlay)
+    else:
+        runs = _changed_runs(base, target, size, on_bytes, target_hash, overlay)
+    for start, blocks in runs:
         if start > cursor:
             chunks.append((DONT_CARE, start - cursor, b""))
         i = 0

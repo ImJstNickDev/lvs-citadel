@@ -176,6 +176,60 @@ def remove(image: Path, paths: list[str]) -> None:
             raise Ext4Error(f"{p} still present after removal")
 
 
+def metadata_image(image: Path, out: Path) -> bool:
+    """A sparse copy of image holding only its metadata (e2image -r): inodes, directories,
+    bitmaps, extent trees; file contents are holes. debugfs writes into it as into a full
+    copy, without 4 GB copied. False if it cannot be made, or the folder keeps no holes."""
+    r = subprocess.run(["e2image", "-r", str(image), str(out)], capture_output=True, env=_env(), check=False)
+    if r.returncode != 0 or not out.exists() or out.stat().st_size != image.stat().st_size:
+        out.unlink(missing_ok=True)
+        return False
+    from citadel.imaging.sparse import data_extents      # (sparse imports nothing from here)
+    allocated = out.stat().st_blocks * 512
+    extents = data_extents(out)
+    # holes must exist and SEEK_DATA must report them (else holes would read as data)
+    if allocated > image.stat().st_size // 4 or sum(e - s for s, e in extents) > max(allocated * 2, 64 << 20):
+        out.unlink(missing_ok=True)
+        return False
+    # e2image keeps the used inodes but zeroes the rest of the inode tables, and leaves out
+    # tables of empty groups: debugfs would then write those zeros back around a new inode.
+    # The base's own bytes go in, every block it kept and every inode table whole, so that the
+    # blocks debugfs touches are exactly as in a full copy.
+    tables = _inode_tables(image)
+    if tables is None:
+        out.unlink(missing_ok=True)
+        return False
+    with open(image, "rb") as src, open(out, "r+b") as dst:
+        for start, end in _merge(extents + tables):
+            for off in range(start, end, 16 << 20):
+                n = min(16 << 20, end - off)
+                src.seek(off)
+                dst.seek(off)
+                dst.write(src.read(n))
+    return True
+
+
+def _inode_tables(image: Path) -> list[tuple[int, int]] | None:
+    """Byte ranges of every group's inode table (dumpe2fs), None if they cannot be read."""
+    r = subprocess.run(["dumpe2fs", str(image)], capture_output=True, text=True, env=_env(), check=False)
+    size = re.search(r"^Block size:\s+(\d+)", r.stdout, re.M)
+    found = re.findall(r"Inode table at (\d+)-(\d+)", r.stdout)
+    if r.returncode != 0 or not size or not found:
+        return None
+    bs = int(size.group(1))
+    return [(int(a) * bs, (int(b) + 1) * bs) for a, b in found]
+
+
+def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    out: list[tuple[int, int]] = []
+    for s, e in sorted(ranges):
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], e))
+        else:
+            out.append((s, e))
+    return out
+
+
 def fsck(image: Path) -> None:
     r = subprocess.run(["e2fsck", "-fn", str(image)], capture_output=True, text=True, env=_env(), check=False)
     if r.returncode != 0:

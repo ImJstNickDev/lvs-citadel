@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from citadel import db, licenses
@@ -57,6 +58,7 @@ class Progress:
         self.started = time.time()
         self.phase_started = self.started
         self.lock = threading.Lock()
+        self.ahead: dict[str, float] = {}
 
     def start(self, name: str, detail: str = "") -> None:
         """Moves to the next phase of the plan called name (and detail)."""
@@ -70,7 +72,7 @@ class Progress:
                        if self.plan[i][0] == name and (not detail or self.plan[i][1] == detail))
             for i in range(self.index + 1, nxt):        # skipped phases count as done
                 self.done += self.plan[i][2]
-            self.index, self.part, self.phase_started = nxt, 0.0, now
+            self.index, self.part, self.phase_started = nxt, min(1.0, self.ahead.pop(name, 0.0)), now
 
     def bytes(self, total: int):
         """A callback for on_bytes(n) that fills the current phase over total bytes."""
@@ -79,6 +81,19 @@ class Progress:
         def cb(n: int) -> None:
             with self.lock:
                 self.part = min(1.0, self.part + n / total)
+        return cb
+
+    def bytes_for(self, name: str, total: int):
+        """Like bytes(), for work that runs ahead of its own phase (on another thread): what is
+        done before the phase starts counts once it does."""
+        total = max(total, 1)
+
+        def cb(n: int) -> None:
+            with self.lock:
+                if 0 <= self.index < len(self.plan) and self.plan[self.index][0] == name:
+                    self.part = min(1.0, self.part + n / total)
+                else:
+                    self.ahead[name] = self.ahead.get(name, 0.0) + n / total
         return cb
 
     def finish(self) -> None:
@@ -290,10 +305,14 @@ def _resolve_apps(cfg: Config, refs: list[str]) -> tuple[catalog.App, list[catal
 
 
 # a license build's steps, as fractions of the system partition's size (see Progress), measured
-# on the reference release (4 GB system, 57 MB delta); the delta pass also hashes the new system
-# (verify 1.8 s = 0.25; copy without reflinks 1.6 s, write 0.4 s, delta 2.0 s, archive 1.0 s)
-LICENSE_PLAN = (("prepare", 0.03), ("copy", 0.22), ("write", 0.06), ("check", 0.03),
-                ("delta", 0.28), ("archive", 0.14))
+# on the reference release (4 GB system, 57 MB delta). With the metadata image: write 0.2 s,
+# check 0.1 s, delta 0.1 s, archive 0.3 s while the 4 GB hash (1.0 s) runs alongside. With a
+# full copy (no holes): copy 1.6 s without reflinks, write 1.0 s, delta + hash 1.1 s.
+OVERLAY = True          # metadata-only image instead of a full copy (tests turn it off to compare)
+LICENSE_PLAN = (("prepare", 0.03), ("write", 0.03), ("check", 0.02), ("delta", 0.02), ("archive", 0.05),
+                ("hash", 0.14))
+LICENSE_PLAN_COPY = (("prepare", 0.03), ("copy", 0.22), ("write", 0.06), ("check", 0.03),
+                     ("delta", 0.28), ("archive", 0.14))
 
 
 def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_progress) -> dict:
@@ -306,20 +325,25 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
     lid = license_id(number)
     sentinel, apps = _resolve_apps(cfg, json.loads(row["apps"]))
     base = rel.system
-    progress = Progress(([("verify", "system", base.bytes * VERIFY_COST)] if not _hash_known(cfg, base.path) else [])
-                        + [(name, "", base.bytes * w) for name, w in LICENSE_PLAN])
-    on_progress(progress)
-    _check_release(cfg, rel, [base], progress)
     url = licenses.citadel_url(cfg, conn)
     if rel.variant != "dev" and licenses.local_url(url):
         raise BuildError(f"closed release with a local Citadel URL ({url or 'none'}): the tablet could never activate")
     work = _workdir(cfg, row["id"])
     target = work / "system.img"
-    copying = None
+    copying, hashing, stop = None, None, threading.Event()
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="system-hash")
     try:
-        # the 4 GB copy (instant with reflinks, a real copy elsewhere) runs while files are prepared
-        copying = subprocess.Popen(["cp", "--reflink=auto", str(base.path), str(target)],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        # the files go into a metadata-only image of the base (a few MB in 20 ms: no 4 GB copy,
+        # nothing for the disk to write); where holes are not kept, into a full copy
+        overlay = OVERLAY and ext4.metadata_image(base.path, target)
+        plan = LICENSE_PLAN if overlay else LICENSE_PLAN_COPY
+        progress = Progress(([("verify", "system", base.bytes * VERIFY_COST)] if not _hash_known(cfg, base.path) else [])
+                            + [(name, "", base.bytes * w) for name, w in plan])
+        on_progress(progress)
+        _check_release(cfg, rel, [base], progress)
+        if not overlay:     # the copy (instant with reflinks) runs while the files are prepared
+            copying = subprocess.Popen(["cp", "--reflink=auto", str(base.path), str(target)],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         progress.start("prepare")
         files: list[ext4.Entry] = [ext4.Entry(SENTINEL_APK, sentinel.path)]
         doc = work / "lvs.json"
@@ -348,39 +372,59 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
             if isa:
                 files += [ext4.Entry(f"{home}/lib/{isa}/{f.name}", f) for f in sorted(libs.iterdir())]
 
-        progress.start("copy")
-        _, err = copying.communicate()
-        if copying.returncode != 0:
-            raise BuildError("copying the system image failed: " + err.decode(errors="replace").strip()[-200:])
+        if copying:
+            progress.start("copy")
+            _, err = copying.communicate()
+            if copying.returncode != 0:
+                raise BuildError("copying the system image failed: " + err.decode(errors="replace").strip()[-200:])
         target.chmod(0o600)
         progress.start("write")
         ext4.write_files(target, files, work)
-        progress.start("check")
-        ext4.fsck(target)
-        ext4.verify(target, files)
-        delta = work / "system.delta.simg"
-        progress.start("delta")
         target_hash = hashlib.sha256()
-        stats = sparse.make_delta(base.path, target, delta, progress.bytes(base.bytes), target_hash)
-        target_sha = target_hash.hexdigest()
-        target.unlink()
+        delta = work / "system.delta.simg"
+        if overlay:
+            # what changed is known (the blocks the image holds); the new system's 4 GB hash, the
+            # one long step left, runs alongside the checks, the delta and the compression
+            extents = sparse.data_extents(target)
+            hashing = pool.submit(sparse.overlay_hash, base.path, target, extents, target_hash,
+                                  progress.bytes_for("hash", base.bytes), stop)
+            progress.start("check")
+            ext4.fsck(target)
+            ext4.verify(target, files)
+            progress.start("delta")
+            stats = sparse.make_delta(base.path, target, delta, overlay=extents)
+        else:
+            progress.start("check")
+            ext4.fsck(target)
+            ext4.verify(target, files)
+            progress.start("delta")
+            stats = sparse.make_delta(base.path, target, delta, progress.bytes(base.bytes), target_hash)
+            target.unlink()
         progress.start("archive")
-
-        payload = {"t": "lvsimg", "v": 1, "kind": "license", "license": lid, "build": row["id"],
-                   "release": rel.name, "device": rel.device, "product": rel.product,
-                   "base": {"partition": "system", "sha256": base.sha256, "bytes": base.bytes},
-                   "delta": {"file": "system.delta.simg", "bytes": delta.stat().st_size,
-                             "sha256": sparse.sha256_file(delta), **stats},
-                   "system_sha256": target_sha,
-                   "citadel_url": url, "variant": rel.variant,
-                   "sentinel": f"{sentinel.version_name} ({sentinel.version_code})",
-                   "apps": [{"package": a.package, "version": a.version_name, "code": a.version_code} for a in apps],
-                   "created": db.now(), "instance": fingerprint(cfg.keys_dir)}
+        delta_sha = sparse.sha256_file(delta)
         tmp_zip = work / "license.lvsimg"
-        with zipfile.ZipFile(tmp_zip, "w", allowZip64=True) as z, pdeflate.deflating() as open_entry:
-            with open(delta, "rb") as src, open_entry(z, _info("system.delta.simg")) as dst:
-                shutil.copyfileobj(src, dst, sparse.WINDOW)
+        z = zipfile.ZipFile(tmp_zip, "w", allowZip64=True)
+        try:
+            with pdeflate.deflating() as open_entry:
+                with open(delta, "rb") as src, open_entry(z, _info("system.delta.simg")) as dst:
+                    shutil.copyfileobj(src, dst, sparse.WINDOW)
+            if hashing:
+                progress.start("hash")
+                hashing.result()
+            target_sha = target_hash.hexdigest()
+            payload = {"t": "lvsimg", "v": 1, "kind": "license", "license": lid, "build": row["id"],
+                       "release": rel.name, "device": rel.device, "product": rel.product,
+                       "base": {"partition": "system", "sha256": base.sha256, "bytes": base.bytes},
+                       "delta": {"file": "system.delta.simg", "bytes": delta.stat().st_size,
+                                 "sha256": delta_sha, **stats},
+                       "system_sha256": target_sha,
+                       "citadel_url": url, "variant": rel.variant,
+                       "sentinel": f"{sentinel.version_name} ({sentinel.version_code})",
+                       "apps": [{"package": a.package, "version": a.version_name, "code": a.version_code} for a in apps],
+                       "created": db.now(), "instance": fingerprint(cfg.keys_dir)}
             z.writestr(_info("manifest.json"), _manifest(cfg, payload))
+        finally:
+            z.close()
         progress.finish()
         result = _publish(cfg, tmp_zip, cfg.builds_dir / "licenses" / lid / f"{lid}-{row['id']}.lvsimg")
         result["target_sha256"] = target_sha
@@ -389,4 +433,6 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
         if copying and copying.poll() is None:
             copying.kill()
             copying.wait()
+        stop.set()                      # a failed build: the hash stops at its next window
+        pool.shutdown(wait=True)
         shutil.rmtree(work, ignore_errors=True)
