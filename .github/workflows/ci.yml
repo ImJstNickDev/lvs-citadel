@@ -84,8 +84,8 @@ jobs:
           - { name: linux-amd64, runner: ubuntu-24.04, goos: linux, goarch: amd64, tags: "gui,desktop,production,webkit2_41" }
           - { name: linux-arm64, runner: ubuntu-24.04-arm, goos: linux, goarch: arm64, tags: "gui,desktop,production,webkit2_41" }
           - { name: windows-amd64, runner: windows-latest, goos: windows, goarch: amd64, tags: "gui,desktop,production", ext: .exe, ldflags: "-H windowsgui" }
-          - { name: darwin-arm64, runner: macos-latest, goos: darwin, goarch: arm64, tags: "gui,desktop,production" }
-          - { name: darwin-amd64, runner: macos-latest, goos: darwin, goarch: amd64, tags: "gui,desktop,production", cc: "clang -arch x86_64" }
+          - { name: darwin-arm64, runner: macos-latest, goos: darwin, goarch: arm64, tags: "gui,desktop,production", cgo_ldflags: "-framework UniformTypeIdentifiers" }
+          - { name: darwin-amd64, runner: macos-latest, goos: darwin, goarch: amd64, tags: "gui,desktop,production", cc: "clang -arch x86_64", cgo_ldflags: "-framework UniformTypeIdentifiers" }
     defaults:
       run:
         shell: bash
@@ -103,8 +103,11 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "1"
           CC: ${{ matrix.cc }}
+          CGO_LDFLAGS: ${{ matrix.cgo_ldflags }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
           [ -n "$CC" ] || unset CC
+          [ -n "$CGO_LDFLAGS" ] || unset CGO_LDFLAGS
           go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w ${{ matrix.ldflags }}" \
             -o "dist/lvs-installer-${{ matrix.name }}${{ matrix.ext }}" .
       - if: matrix.goos == 'linux'
