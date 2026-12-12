@@ -121,8 +121,8 @@ tablet's image, and the license's activation code (printed sheet or the license 
    lvs-installer login citadel.example.org    # shows a code: open citadel.example.org/connect and type it
    lvs-installer flash --license 0001 --mode new
    ```
-   The installer's sign-in can only download images, lasts 30 days and is ended from *Your
-   account → Connected installers*. Otherwise download the base archive (*Images*) and the
+   The installer's sign-in can download images and show or renew activation codes, lasts 30
+   days and is ended from *Your account → Connected installers*. Otherwise download the base archive (*Images*) and the
    tablet's image (license page) into a folder and run the installer there: it finds them
    with no file names.
 3. **Check** the archives without writing anything (the box on the license page has these

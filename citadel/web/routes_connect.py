@@ -1,9 +1,12 @@
 """/connect: a signed-in user lets an lvs-installer in with the code it shows, and the
-installer's API (link, token, images, downloads), authorized by that download-only token."""
+installer's API (link, token, images, downloads, activation codes), authorized by that token."""
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
-from citadel import db, installer_links
+import segno
+
+from citadel import db, installer_links, licenses
+from citadel.protocol import format_secret, license_id, qr_text
 from citadel.security import clear_failures, record_failure, throttled
 from citadel.web import deps
 from citadel.web.routes_images import archive_path
@@ -157,3 +160,45 @@ async def api_download(request: Request, build_id: int):
         db.audit(c, "image.downloaded", user={"id": row["user_id"], "username": row["username"]}, target=target,
                  detail=f"{path.name} (installer)", ip=deps.client_ip(request))
     return FileResponse(path, media_type="application/octet-stream", filename=path.name)
+
+
+def _activation(row) -> dict:
+    """What the installer shows at the end: the QR and the typed code, or that the tablet is
+    already activated and a new code is needed."""
+    secret = row["activation_secret"]
+    out = {"license": license_id(row["number"]), "activated": row["activated_at"] is not None,
+           "revoked": row["state"] == "revoked", "code": None, "qr_text": None, "qr_svg": None}
+    if secret and row["state"] != "revoked":
+        text = qr_text(row["number"], secret)
+        out |= {"code": format_secret(secret), "qr_text": text,
+                "qr_svg": segno.make(text, error="m").svg_inline(scale=6, border=3, dark="#000", light="#fff",
+                                                                 omitsize=True)}
+    return out
+
+
+@router.get("/api/installer/licenses/{number}/activation")
+async def api_activation(request: Request, number: int):
+    if _token(request) is None:
+        return _error(401, "unauthorized")
+    row = licenses.get(deps.conn(request), number)
+    if row is None:
+        return _error(404, "not_found")
+    return JSONResponse(_activation(row), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/installer/licenses/{number}/activation")
+async def api_new_activation(request: Request, number: int):
+    """A new single-use code, as "New activation code" on the license page does."""
+    link_row = _token(request)
+    if link_row is None:
+        return _error(401, "unauthorized")
+    c = deps.conn(request)
+    row = licenses.get(c, number)
+    if row is None:
+        return _error(404, "not_found")
+    if row["state"] == "revoked":
+        return _error(409, "revoked")
+    licenses.new_activation(c, number)
+    db.audit(c, "license.activation_code", user={"id": link_row["user_id"], "username": link_row["username"]},
+             target=license_id(number), detail="installer", ip=deps.client_ip(request))
+    return JSONResponse(_activation(licenses.get(c, number)), headers={"Cache-Control": "no-store"})

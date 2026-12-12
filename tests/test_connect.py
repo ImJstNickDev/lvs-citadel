@@ -2,7 +2,7 @@
 from citadel import db, installer_links
 from tests.conftest import client_for, csrf_of
 from tests.test_inventory import add_build
-from tests.test_licenses import new_license
+from tests.test_licenses import new_license, secret_of
 
 
 def link(client):
@@ -97,3 +97,36 @@ def test_expired_code_and_limits(app, cfg, owner_client):
         link(inst)
     assert inst.post("/api/installer/link", json={}).status_code == 429
     assert installer_links.normalize("abcd efgh") == "ABCD-EFGH"
+
+
+def test_activation_code_for_the_installer(app, cfg, owner_client):
+    number = new_license(owner_client)
+    inst = client_for(app)
+    inst.headers.pop("Origin")
+    lk = link(inst)
+    approve(owner_client, lk["user_code"])
+    auth = {"Authorization": "Bearer " + inst.post("/api/installer/token", json={"device_code": lk["device_code"]}).json()["token"]}
+    url = f"/api/installer/licenses/{number}/activation"
+
+    assert inst.get(url).status_code == 401
+    assert inst.get("/api/installer/licenses/999/activation", headers=auth).status_code == 404
+    a = inst.get(url, headers=auth).json()
+    secret = secret_of(cfg, number)
+    assert a["license"] == f"{number:04d}" and not a["activated"] and a["code"].replace(" ", "") == secret
+    assert a["qr_text"].endswith(f":{number:04d}:{secret}") and a["qr_svg"].startswith("<svg")
+
+    # once used the code is gone: the installer offers a new one, logged like the license page's button
+    conn = db.connect(cfg.db_path)
+    conn.execute("UPDATE licenses SET activated_at = ?, activation_secret = NULL WHERE number = ?", (db.now(), number))
+    conn.close()
+    a = inst.get(url, headers=auth).json()
+    assert a["activated"] and a["code"] is None and a["qr_svg"] is None
+    a = inst.post(url, headers=auth).json()
+    assert a["activated"] and a["code"].replace(" ", "") == secret_of(cfg, number)
+    conn = db.connect(cfg.db_path)
+    row = conn.execute("SELECT username, detail FROM audit WHERE action = 'license.activation_code'").fetchone()
+    conn.execute("UPDATE licenses SET state = 'revoked' WHERE number = ?", (number,))
+    conn.close()
+    assert tuple(row) == ("owner", "installer")
+    assert inst.post(url, headers=auth).status_code == 409
+    assert inst.get(url, headers=auth).json()["code"] is None
