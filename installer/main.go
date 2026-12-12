@@ -18,18 +18,19 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
-var version = "0.6.0"
+var version = "0.6.1"
 
 func main() {
 	var err error
 	if len(os.Args) < 2 {
 		// no arguments: the graphical installer when it can open a window, else the TUI
 		if guiUsable() {
-			err = runGUI(&common{})
+			err = cmdGUI(nil)
 		} else {
 			err = runTUI(nil)
 		}
@@ -71,7 +72,11 @@ func main() {
 		return
 	default:
 		if strings.HasPrefix(os.Args[1], "-") { // only options: the interactive installer with them
-			err = runTUI(os.Args[1:])
+			if guiUsable() {
+				err = cmdGUI(os.Args[1:])
+			} else {
+				err = runTUI(os.Args[1:])
+			}
 			break
 		}
 		usage()
@@ -129,7 +134,8 @@ func usage() {
 
   lvs-installer         (no arguments) the graphical installer; in a terminal without a
       display, or in builds without it, the interactive one below
-  lvs-installer gui [--serial S] [--fastboot PATH] [--allow-local-url]
+  lvs-installer gui [--serial S] [--fastboot PATH] [--allow-local-url] [--scale 1.5]
+      --scale makes the window and its text larger or smaller (0.5–3; also LVS_INSTALLER_SCALE)
   lvs-installer --tui    the interactive installer in the terminal: choose the image,
       sign in and download, the mode, wait for the tablet, write it
 
@@ -150,6 +156,7 @@ Flash only:     --skip p1,p2, --workdir DIR (unpacked images, ~5 GB; default: ne
 type common struct {
 	base, device, license, serial, fastboot, adb, mode, skip, workdir string
 	yes, allowLocal                                                   bool
+	scale                                                             float64 // GUI only
 }
 
 func parse(name string, args []string) (*common, error) {
@@ -166,8 +173,24 @@ func parse(name string, args []string) (*common, error) {
 	fs.StringVar(&c.workdir, "workdir", "", "folder for the unpacked images (default: the base archive's folder)")
 	fs.BoolVar(&c.yes, "yes", false, "do not ask before flashing in update mode")
 	fs.BoolVar(&c.allowLocal, "allow-local-url", false, "flash even if a closed image points at a Citadel on localhost")
+	fs.Float64Var(&c.scale, "scale", 0, "size of the graphical installer, e.g. 1.5 (0.5–3; default $LVS_INSTALLER_SCALE or 1)")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
+	}
+	if c.scale == 0 {
+		if v := os.Getenv("LVS_INSTALLER_SCALE"); v != "" {
+			f, err := strconv.ParseFloat(strings.Replace(v, ",", ".", 1), 64)
+			if err != nil {
+				return nil, fmt.Errorf("LVS_INSTALLER_SCALE=%q is not a number", v)
+			}
+			c.scale = f
+		} else {
+			c.scale = 1
+		}
+	}
+	// 0.5–3 is what is tested; a little beyond is allowed for unusual screens
+	if c.scale < 0.25 || c.scale > 5 {
+		return nil, fmt.Errorf("--scale %g is out of range: use a value between 0.5 and 3", c.scale)
 	}
 	if fs.NArg() > 0 {
 		return nil, fmt.Errorf("unexpected argument %q", fs.Arg(0))

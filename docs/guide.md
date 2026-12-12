@@ -114,7 +114,9 @@ tablet's image, and the license's activation code (printed sheet or the license 
    used yet.
 The easiest way is the **graphical installer**: double click it, choose *Sign in to
 Citadel* (or an `.lvsimg` already downloaded, also by dragging it onto the window) and follow
-the steps; at the end it shows the activation QR. On Windows and macOS the first start asks
+the steps; at the end it shows the activation QR and, when signed in to Citadel, waits until
+the tablet uses the license. Text too small (HiDPI screens, Hyprland)? Start it with
+`lvs-installer --scale 1.5` or the variable `LVS_INSTALLER_SCALE=1.5` (0.5 to 3). On Windows and macOS the first start asks
 for confirmation because the program is not signed (Windows: *More info → Run anyway*;
 macOS: right click → *Open*). Linux needs WebKitGTK 4.1; without it use the `-cli` file, which
 has the same commands as below. If the tablet is not found open *Settings › Diagnostics* (or

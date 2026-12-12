@@ -66,13 +66,15 @@ const T = {
     wFoot: "{s} · licenza {l} · {m}", mNew: "nuova installazione", mUpd: "aggiornamento",
     stopQ: "Interrompere la scrittura?", stopD: "Il tablet resta in modalità fastboot con il sistema scritto a metà: non si avvia finché non ripeti l'installazione.",
     keepGoing: "Continua a scrivere",
-    doneH: "Installazione completata", doneNewS: "Ora attiva il tablet con la licenza {l}.", doneUpdS: "Il tablet mantiene la sua attivazione: non serve fare altro.",
+    doneH: "Installazione completata", doneNewS: "Ora attiva il tablet con la licenza {l}.", doneActS: "Il tablet è attivo con la licenza {l}: è pronto.", doneUpdS: "Il tablet mantiene la sua attivazione: non serve fare altro.",
     rebooting: "Il tablet <b>{s}</b> si sta riavviando · durata {d}", actEyebrow: "Attivazione · licenza {l}",
     actHow: "Al primo avvio, dopo la connessione al Wi-Fi, inquadra questo QR con il tablet.", orType: "Oppure scrivi il codice",
     actOnce: "Il codice vale una sola attivazione. È lo stesso mostrato su Citadel.",
     actUsed: "La licenza {l} è già stata attivata, quindi il suo codice non vale più. Per attivare questo tablet serve un codice nuovo.",
     actNew: "Genera un nuovo codice di attivazione", actLocal: "Il QR e il codice di attivazione sono nella pagina della licenza {l} su Citadel.",
-    actRevoked: "La licenza {l} è revocata: non riceve codici di attivazione.", close: "Chiudi", another: "Installa un altro tablet",
+    actRevoked: "La licenza {l} è revocata: non riceve codici di attivazione.",
+    actWaiting: "In attesa che il tablet usi la licenza…", actDone: "Tablet attivato", actDoneAt: "Licenza usata alle {t}",
+    openCitadel: "Apri la licenza su Citadel", close: "Chiudi", another: "Installa un altro tablet",
     toSetup: "Installazione", sAccount: "Account Citadel", sSpace: "Spazio su disco", sDiag: "Diagnostica", sFastboot: "Programma fastboot",
     sHistory: "Registro", sLang: "Lingua", sInfo: "Informazioni",
     accS: "L'installer usa questo accesso per vedere le licenze, scaricare le immagini e mostrare il QR di attivazione.",
@@ -143,13 +145,15 @@ const T = {
     wFoot: "{s} · license {l} · {m}", mNew: "new install", mUpd: "update",
     stopQ: "Stop writing?", stopD: "The tablet stays in fastboot mode with a half-written system: it does not start until you install again.",
     keepGoing: "Keep writing",
-    doneH: "Installation complete", doneNewS: "Now activate the tablet with license {l}.", doneUpdS: "The tablet keeps its activation: nothing else to do.",
+    doneH: "Installation complete", doneNewS: "Now activate the tablet with license {l}.", doneActS: "The tablet is active with license {l}: it is ready.", doneUpdS: "The tablet keeps its activation: nothing else to do.",
     rebooting: "Tablet <b>{s}</b> is restarting · took {d}", actEyebrow: "Activation · license {l}",
     actHow: "At first start, after connecting to Wi-Fi, scan this QR with the tablet.", orType: "Or type the code",
     actOnce: "The code works for one activation. It is the same shown on Citadel.",
     actUsed: "License {l} has already been activated, so its code is no longer valid. This tablet needs a new code.",
     actNew: "Create a new activation code", actLocal: "The activation QR and code are on license {l}'s page in Citadel.",
-    actRevoked: "License {l} is revoked: it gets no activation codes.", close: "Close", another: "Install another tablet",
+    actRevoked: "License {l} is revoked: it gets no activation codes.",
+    actWaiting: "Waiting for the tablet to use the license…", actDone: "Tablet activated", actDoneAt: "License used at {t}",
+    openCitadel: "Open the license in Citadel", close: "Close", another: "Install another tablet",
     toSetup: "Installation", sAccount: "Citadel account", sSpace: "Disk space", sDiag: "Diagnostics", sFastboot: "fastboot program",
     sHistory: "History", sLang: "Language", sInfo: "About",
     accS: "The installer uses this sign-in to see the licenses, download images and show the activation QR.",
@@ -582,26 +586,55 @@ function stepLabel(k) {
 function newWrite() {
   const steps = S.mode === "new" ? S.summary.steps_new : S.summary.steps_update;
   const wt = S.summary.weights || {};
-  return { steps, weights: steps.map((k) => wt[k] || 1), cur: -1, frac: 0, times: {}, stepStart: 0, start: Date.now(),
-    sub: "", log: [], result: null, error: "" };
+  return { steps, weights: steps.map((k) => wt[k] || 1), cur: -1, prog: null, shown: steps.map(() => 0), times: {},
+    stepStart: 0, start: Date.now(), sub: "", log: [], result: null, error: "", flashBytes: 0, flashSecs: 0 };
+}
+// how far the current step is, 0..1. Sparse writes report chunk n of m (about 64 MB each): between
+// two reports the ring moves on with the time the chunks have taken so far. Steps that report
+// nothing (small images, erasing, restarting) follow the expected time at the speed measured.
+const FIXED_SECS = { erase: 4, reboot: 3 };
+function stepFrac(i) {
+  const w = S.w;
+  if (w.result === "ok" || i < w.cur) return 1;
+  if (i > w.cur || w.cur < 0) return 0;
+  const now = Date.now(), k = w.steps[i], p = w.prog;
+  let f;
+  if (p && p.total) {
+    if (p.chunks) {
+      const per = p.done > 0 ? (p.at - w.stepStart) / p.done : expectedSecs(i) * 1000 / p.total;
+      f = (p.done + Math.min(0.95, (now - p.at) / Math.max(per, 1))) / p.total;
+    } else f = p.done / p.total;
+  } else {
+    const exp = (FIXED_SECS[k] || expectedSecs(i)) * 1000;
+    f = 1 - Math.exp(-1.6 * (now - w.stepStart) / exp);       // ~80 % at the expected time
+  }
+  f = Math.min(w.result ? f : 0.97, Math.max(0, f));
+  w.shown[i] = Math.max(w.shown[i], f);                         // never goes back
+  return w.shown[i];
+}
+function expectedSecs(i) {
+  const w = S.w, rate = w.flashSecs > 2 ? w.flashBytes / w.flashSecs : 25e6;   // bytes per second
+  return Math.max(1.5, w.weights[i] / rate);
 }
 function overall() {
   const w = S.w; if (!w) return 0;
+  if (w.result === "ok") return 1;
   const tot = w.weights.reduce((a, b) => a + b, 0);
   let d = 0;
   for (let i = 0; i < w.cur; i++) d += w.weights[i];
-  if (w.cur >= 0 && w.cur < w.steps.length) d += w.weights[w.cur] * w.frac;
-  if (w.result === "ok") return 1;
+  if (w.cur >= 0 && w.cur < w.steps.length) d += w.weights[w.cur] * stepFrac(w.cur);
   return Math.min(1, d / tot);
 }
+const RING_C = 2 * Math.PI * 6.5;
+const ring = (f, id = "") => `<svg class="ring"${id ? ` id="${id}"` : ""} width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle class="bg" cx="8" cy="8" r="6.5"/><circle class="fg" cx="8" cy="8" r="6.5" transform="rotate(-90 8 8)" stroke-dasharray="${(f * RING_C).toFixed(2)} ${RING_C.toFixed(2)}"/></svg>`;
 function phasesHTML() {
   const w = S.w;
   return w.steps.map((k, i) => {
     let cls = "", icon = `<span class="pending"></span>`;
     if (i < w.cur || w.result === "ok") { cls = "done"; icon = ic("check", 15, "var(--ok)", 2.4); }
     else if (i === w.cur && w.result && w.result !== "ok") { cls = "fail"; icon = ic("x", 15, "var(--redtxt)", 2.4); }
-    else if (i === w.cur) { cls = "cur"; icon = `<span class="spin"></span>`; }
-    const tm = w.times[k] != null ? mmss(w.times[k]) : "";
+    else if (i === w.cur) { cls = "cur"; icon = ring(stepFrac(i), "ring-cur"); }
+    const tm = w.times[k] != null ? mmss(w.times[k]) : i === w.cur && !w.result ? `<span id="pct-cur">${Math.floor(stepFrac(i) * 100)}${NB}%</span>` : "";
     return `<li class="${cls}"><span class="ic">${icon}</span>${esc(stepLabel(k))}<span class="tm">${tm}</span></li>`;
   }).join("");
 }
@@ -640,11 +673,19 @@ function patchWrite() {
     const e = $("#w-eta");
     const el = (Date.now() - w.start) / 1000;
     if (e) e.textContent = pct > 0.04 && pct < 1 ? t("about", { t: eta(el * (1 - pct) / pct) }) : "";
-    const ph = $("#w-phases"); if (ph) ph.innerHTML = phasesHTML();
+    const ph = $("#w-phases");
+    const key = `${w.cur}|${w.result}|${Object.keys(w.times).length}`;
+    if (ph && ph.dataset.key === key && w.cur >= 0) {            // same step: move its ring only
+      const f = stepFrac(w.cur), fg = $("#ring-cur .fg"), pc = $("#pct-cur");
+      if (fg) fg.setAttribute("stroke-dasharray", `${(f * RING_C).toFixed(2)} ${RING_C.toFixed(2)}`);
+      if (pc) pc.textContent = Math.floor(f * 100) + NB + "%";
+    } else if (ph) { ph.innerHTML = phasesHTML(); ph.dataset.key = key; }
     const l = $("#w-log");
     if (l) { const stick = l.scrollTop + l.clientHeight >= l.scrollHeight - 30; l.innerHTML = logHTML(); if (stick) l.scrollTop = l.scrollHeight; }
   });
 }
+// the rings and the bar keep moving between fastboot's reports
+setInterval(() => { if (S.screen === "write" && S.w && !S.w.result) patchWrite(); }, 150);
 async function startWrite() {
   S.w = newWrite();
   S.done = null; S.act = null;
@@ -663,22 +704,34 @@ SCREENS.done = () => {
     else if (!a) inner = `<div class="qr-empty"><span class="spin"></span></div><div></div>`;
     else if (a.error) inner = `<div class="qr-empty">${ic("qr", 34)}</div><div><div class="eyebrow">${t("actEyebrow", { l: esc(r.license) })}</div><p class="red-t sel" style="margin:10px 0 0">${esc(a.error)}</p></div>`;
     else if (a.revoked) inner = `<div class="qr-empty">${ic("qr", 34)}</div><div><div class="eyebrow">${t("actEyebrow", { l: esc(r.license) })}</div><p class="mute" style="margin:10px 0 0">${t("actRevoked", { l: esc(r.license) })}</p></div>`;
+    else if (S.activated) inner = activatedHTML(r);
     else if (a.code) inner = `<div class="qr">${a.qr_svg}</div><div><div class="eyebrow">${t("actEyebrow", { l: esc(r.license) })}</div>
         <p style="margin:12px 0 0;font-size:15px">${t("actHow")}</p>
         <div class="mute" style="font-size:13px;margin-top:16px">${t("orType")}</div>
         <div style="display:flex;align-items:center;gap:6px;margin-top:4px"><span class="bigcode">${esc(r.license)} · ${esc(a.code)}</span>
         <button class="iconbtn" data-act="copy-act" aria-label="${t("copyCode")}" title="${t("copyCode")}">${ic("copy", 15)}</button></div>
-        <p class="dim" style="font-size:13px;margin:12px 0 0">${t("actOnce")}</p></div>`;
+        <p class="dim" style="font-size:13px;margin:12px 0 0">${t("actOnce")}</p>${waitingHTML()}</div>`;
     else inner = `<div class="qr-empty">${ic("qr", 34)}</div><div><div class="eyebrow">${t("actEyebrow", { l: esc(r.license) })}</div>
         <p style="margin:12px 0 16px;font-size:15px;line-height:1.55">${t("actUsed", { l: esc(r.license) })}</p>${nextBtn(true, "renew", t("actNew"), S.actBusy)}</div>`;
-    act = `<div class="act">${inner}</div>`;
+    act = `<div class="act${S.activated ? " act-ok" : ""}">${inner}</div>`;
   }
   return frame({
-    h1: t("doneH"), sub: S.mode === "new" ? t("doneNewS", { l: esc(r.license) }) : t("doneUpdS"),
+    h1: t("doneH"), sub: S.mode !== "new" ? t("doneUpdS") : t(S.activated ? "doneActS" : "doneNewS", { l: esc(r.license) }),
     body: `<div class="okbar"><span class="c">${ic("check", 15, "#fff", 2.6)}</span><span>${t("rebooting", { s: esc(d.serial), d: dur(d.seconds) })}</span></div>` + act,
     right: `<button class="btn2" data-act="quit">${t("close")}</button>` + nextBtn(true, "another", t("another")),
   });
 };
+const waitingHTML = () => `<div class="act-wait" role="status"><span class="pulse"></span>${t("actWaiting")}</div>`;
+function activatedHTML(r) {
+  const a = S.activated, dev = a.device || {};
+  const at = a.activated_at ? new Date(a.activated_at * 1000) : new Date();
+  const time = at.toLocaleTimeString(LANG === "it" ? "it-IT" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+  const what = [dev.model, dev.serial].filter(Boolean).map(esc).join(" · ");
+  return `<div class="act-check">${ic("check", 44, "#fff", 2.4)}</div><div><div class="eyebrow ok-t">${t("actEyebrow", { l: esc(r.license) })}</div>
+    <p style="margin:10px 0 0;font-size:20px;font-weight:600">${t("actDone")}</p>
+    <p class="mute" style="margin:6px 0 16px">${t("actDoneAt", { t: time })}${what ? ` · <span class="sel">${what}</span>` : ""}</p>
+    <button class="btn2" data-act="open-license">${ic("ext", 15)}${t("openCitadel")}</button></div>`;
+}
 async function loadActivation(renew) {
   if (!S.info.session) return;
   S.actBusy = renew;
@@ -686,6 +739,10 @@ async function loadActivation(renew) {
   try { S.act = await App().Activation(S.summary.row.license, renew); } catch (e) { S.act = { error: String(e) }; }
   S.actBusy = false;
   render();
+  // keep a request open on Citadel: the card turns green the moment the tablet uses the license
+  if (S.act && !S.act.error && !S.act.revoked && !S.activated) {
+    App().WatchActivation(S.summary.row.license, S.act.activated_at || 0, S.act.code || "");
+  }
 }
 
 // ---------------------------------------------------------------- settings
@@ -911,8 +968,9 @@ const ACT = {
   "copy-log": () => copy(S.w.log.join("\n")),
   "copy-act": () => copy(`${S.summary.row.license} ${S.act.code}`),
   renew: () => loadActivation(true),
-  quit: () => window.runtime.Quit(),
-  another: () => { S.picked = ""; S.summary = null; S.tablet = null; show(S.path === "local" ? "local" : "images"); loadList(S.path !== "local"); },
+  "open-license": () => App().OpenURL(`${S.info.session.url}/licenses/${parseInt(S.summary.row.license, 10)}`),
+  quit: () => { App().StopActivation(); window.runtime.Quit(); },
+  another: () => { App().StopActivation(); S.activated = null; S.picked = ""; S.summary = null; S.tablet = null; show(S.path === "local" ? "local" : "images"); loadList(S.path !== "local"); },
   gear: () => (S.screen === "settings" ? closeSettings() : openSettings()),
   "open-account": () => openSettings("account"),
   "close-settings": () => closeSettings(),
@@ -999,8 +1057,14 @@ function wireEvents() {
   });
   onEvent("progress", (p) => {
     if (S.screen === "write" && S.w) {
-      if (p.label.startsWith("write ")) { S.w.frac = p.total ? p.done / p.total : 0; S.w.sub = t("part", { p: p.label.slice(6), n: Math.min(p.done + 1, p.total), m: p.total }); }
-      else if (p.label.startsWith("check ")) { S.w.frac = p.total ? p.done / p.total : 0; S.w.sub = t("checkFile", { f: p.label.slice(6) }); }
+      const w = S.w;
+      if (p.label.startsWith("write ")) {
+        if (!w.prog || w.prog.done !== p.done) w.prog = { done: p.done, total: p.total, at: Date.now(), chunks: true };
+        w.sub = t("part", { p: p.label.slice(6), n: Math.min(p.done + 1, p.total), m: p.total });
+      } else if (p.label.startsWith("check ")) {
+        w.prog = { done: p.done, total: p.total, at: Date.now(), chunks: false };
+        w.sub = t("checkFile", { f: p.label.slice(6) });
+      }
       patchWrite();
       return;
     }
@@ -1016,19 +1080,28 @@ function wireEvents() {
     const w = S.w, i = w.steps.indexOf(p.step);
     if (i >= 0) {
       const now = Date.now();
-      if (w.cur >= 0 && w.cur < i) w.times[w.steps[w.cur]] = (now - w.stepStart) / 1000;
-      if (i !== w.cur) { w.cur = i; w.frac = 0; w.stepStart = now; w.sub = stepLabel(p.step); }
+      if (w.cur >= 0 && w.cur < i) {
+        const k = w.steps[w.cur], secs = (now - w.stepStart) / 1000;
+        w.times[k] = secs;
+        if (k.startsWith("flash:") || k === "delta") { w.flashBytes += w.weights[w.cur]; w.flashSecs += secs; }
+      }
+      if (i !== w.cur) { w.cur = i; w.prog = null; w.stepStart = now; w.sub = stepLabel(p.step); }
     }
     w.log.push("== " + p.label);
     patchWrite();
   });
   onEvent("output", (line) => { if (S.w && !S.w.result) { S.w.log.push(line); patchWrite(); } });
   onEvent("tablet", (c) => { S.tablet = c; patchTablet(); });
+  onEvent("activation", (e) => {
+    S.act = e.state;
+    if (e.activated) S.activated = e.state;
+    if (S.screen === "done") render();
+  });
   onEvent("done", (d) => {
     const w = S.w; if (!w) return;
     if (w.cur >= 0 && w.times[w.steps[w.cur]] == null && d.ok) w.times[w.steps[w.cur]] = (Date.now() - w.stepStart) / 1000;
     if (d.ok) {
-      w.result = "ok"; S.done = d; S.act = null;
+      w.result = "ok"; S.done = d; S.act = null; S.activated = null;
       show("done");
       if (S.mode === "new") loadActivation(false);
     } else {
@@ -1062,6 +1135,8 @@ function ready() {
   await ready();
   try { S.sign.addr = localStorage.getItem("citadel") || ""; } catch (_) { /* storage is optional */ }
   await refreshInfo();
+  // --scale: the whole page grows or shrinks (the window was sized to match)
+  if (S.info.scale && S.info.scale !== 1) document.documentElement.style.zoom = String(S.info.scale);
   if (S.info.session) S.sign.addr = S.info.session.url;
   wireEvents();
   render();

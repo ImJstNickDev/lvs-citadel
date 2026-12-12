@@ -130,3 +130,38 @@ def test_activation_code_for_the_installer(app, cfg, owner_client):
     assert tuple(row) == ("owner", "installer")
     assert inst.post(url, headers=auth).status_code == 409
     assert inst.get(url, headers=auth).json()["code"] is None
+
+
+def test_installer_waits_for_the_activation(app, cfg, owner_client):
+    import threading
+    import time
+
+    from citadel import live
+    number = new_license(owner_client)
+    inst = client_for(app)
+    inst.headers.pop("Origin")
+    lk = link(inst)
+    approve(owner_client, lk["user_code"])
+    auth = {"Authorization": "Bearer " + inst.post("/api/installer/token", json={"device_code": lk["device_code"]}).json()["token"]}
+    url = f"/api/installer/licenses/{number}/activation"
+
+    t0 = time.monotonic()                     # nothing happens: the answer comes after `wait`
+    a = inst.get(url + "?wait=1&since=0", headers=auth).json()
+    assert not a["activated"] and a["activated_at"] is None and 0.9 < time.monotonic() - t0 < 4
+
+    def activate():                           # the tablet uses the code while the installer waits
+        time.sleep(0.4)
+        conn = db.connect(cfg.db_path)
+        conn.execute("UPDATE licenses SET activated_at = 1234, activation_secret = NULL, device_info = ? "
+                     "WHERE number = ?", ('{"model": "TB-8505F", "serial": "HA1X"}', number))
+        conn.close()
+        live.notify(number, "activation")
+    threading.Thread(target=activate).start()
+    t0 = time.monotonic()
+    a = inst.get(url + "?wait=20&since=0", headers=auth).json()
+    assert a["activated_at"] == 1234 and a["device"] == {"model": "TB-8505F", "serial": "HA1X"}
+    assert time.monotonic() - t0 < 3          # woken by the notification, not by the 20 s
+    # already past `since`: no waiting at all
+    t0 = time.monotonic()
+    assert inst.get(url + "?wait=20&since=0", headers=auth).json()["activated_at"] == 1234
+    assert time.monotonic() - t0 < 1

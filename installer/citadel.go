@@ -600,25 +600,42 @@ func reorder(args []string) []string {
 // activation is what the last screen shows: the QR and typed code of a license, or that its
 // tablet is already activated (a new code is then issued on request).
 type activation struct {
-	License   string `json:"license"`
-	Activated bool   `json:"activated"`
-	Revoked   bool   `json:"revoked"`
-	Code      string `json:"code"`
-	QRText    string `json:"qr_text"`
-	QRSVG     string `json:"qr_svg"`
+	License     string            `json:"license"`
+	Activated   bool              `json:"activated"`
+	ActivatedAt int64             `json:"activated_at"` // Citadel's clock; 0 = never (or Citadel 0.6.0)
+	Device      map[string]string `json:"device"`       // model, serial of the tablet that used it
+	Revoked     bool              `json:"revoked"`
+	Code        string            `json:"code"`
+	QRText      string            `json:"qr_text"`
+	QRSVG       string            `json:"qr_svg"`
 }
 
 func (s *session) activation(license string, renew bool) (*activation, error) {
+	return s.activationWait(context.Background(), license, renew, 0, 0)
+}
+
+// waitClient: for answers Citadel holds open until something happens (up to 30 s).
+var waitClient = &http.Client{Timeout: 45 * time.Second}
+
+// activationWait with wait > 0 asks Citadel to answer only once the license has been activated
+// after since (its activated_at as last seen), or after wait seconds. Citadel 0.6.0 answers at once.
+func (s *session) activationWait(ctx context.Context, license string, renew bool, wait int, since int64) (*activation, error) {
 	method := "GET"
 	if renew {
 		method = "POST"
 	}
-	req, err := http.NewRequest(method, s.URL+"/api/installer/licenses/"+url.PathEscape(license)+"/activation", nil)
+	u := s.URL + "/api/installer/licenses/" + url.PathEscape(license) + "/activation"
+	client := apiClient
+	if wait > 0 {
+		u += fmt.Sprintf("?wait=%d&since=%d", wait, since)
+		client = waitClient
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+s.Token)
-	resp, err := apiClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach %s: %w", s.URL, err)
 	}

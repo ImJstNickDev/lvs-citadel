@@ -133,6 +133,7 @@ async def activate(request: Request):
     except BaseException:
         c.execute("ROLLBACK")
         raise
+    live.notify(number, "activation")        # an installer waiting on this license hears it now
     row = licenses.get(c, number)
     payload = state_payload(request, row, 1, t="activation", unlock_secret=b64u(unlock_secret))
     return JSONResponse({"activation": sign(request.app.state.cfg.keys_dir, payload)})

@@ -114,7 +114,9 @@ tablet, il codice di attivazione della licenza (foglio stampato o pagina della l
    ritagliare. *Licenze → Stampa i codici* fa lo stesso con tutti i codici non ancora usati.
 Il modo più semplice è l'**installer grafico**: aprilo con un doppio clic, scegli *Accedi a
 Citadel* (o un file `.lvsimg` già scaricato, anche trascinandolo nella finestra) e segui i
-passi; alla fine mostra il QR di attivazione. Su Windows e macOS il primo avvio chiede
+passi; alla fine mostra il QR di attivazione e, se sei entrato in Citadel, resta in attesa
+finché il tablet usa la licenza. Testi troppo piccoli (schermi HiDPI, Hyprland)? Avvialo con
+`lvs-installer --scale 1.5` o con la variabile `LVS_INSTALLER_SCALE=1.5` (da 0.5 a 3). Su Windows e macOS il primo avvio chiede
 conferma perché il programma non è firmato (Windows: *Ulteriori informazioni → Esegui
 comunque*; macOS: clic destro → *Apri*). Su Linux serve WebKitGTK 4.1; senza, usa il file
 `-cli`, che ha gli stessi comandi qui sotto. Se il tablet non viene trovato apri *Impostazioni

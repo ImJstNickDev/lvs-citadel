@@ -405,7 +405,7 @@ With `Authorization: Bearer lvi_…`:
 | `GET /api/installer/me` | `{"user", "instance", "expires_at"}` |
 | `GET /api/installer/images` | `{"licenses": [{"license": "0001", "label", "revoked", "image": {"id", "release", "bytes", "sha256", "file", "finished_at"}, "base": {…} or null}], "bases": [{…}]}`: each license's newest finished image with the base archive of its release |
 | `GET /api/installer/builds/{id}` | the archive; `Range` supported to resume |
-| `GET /api/installer/licenses/{number}/activation` | `{"license", "activated", "revoked", "code", "qr_text", "qr_svg"}`: the current activation code (`null` once used or for a revoked license) and its QR |
+| `GET /api/installer/licenses/{number}/activation` | `{"license", "activated", "activated_at", "device", "revoked", "code", "qr_text", "qr_svg"}`: the current activation code (`null` once used or for a revoked license) and its QR; `activated_at` (Unix seconds, `null` if never) and `device` (`model`, `serial`) of the last activation. With `?wait=S&since=T` (S ≤ 30) the answer is held until the license is activated after `T` (its `activated_at` as last seen, `0` = never) or revoked, or S seconds pass: the installer keeps one such request open to show the activation the moment it happens (0.6.1+; older Citadels answer at once) |
 | `POST /api/installer/licenses/{number}/activation` | issues a new code like *License → Activation* (audited as `license.activation_code`, detail `installer`); `409 revoked` |
 | `POST /api/installer/logout` | ends the token |
 

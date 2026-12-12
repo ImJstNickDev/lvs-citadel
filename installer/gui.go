@@ -44,12 +44,17 @@ func runGUI(c *common) error {
 		return err
 	}
 	app := &App{c: c}
+	scale := c.scale
+	if scale <= 0 {
+		scale = 1
+	}
+	px := func(n float64) int { return int(n*scale + 0.5) }
 	return wails.Run(&options.App{
 		Title:            "LVS Installer",
-		Width:            1100,
-		Height:           740,
-		MinWidth:         920,
-		MinHeight:        620,
+		Width:            px(1100),
+		Height:           px(740),
+		MinWidth:         px(920),
+		MinHeight:        px(620),
 		BackgroundColour: &options.RGBA{R: 16, G: 16, B: 18, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,
@@ -71,17 +76,19 @@ type App struct {
 	fb         Fastboot
 	watch      context.CancelFunc
 	work       context.CancelFunc
+	actWatch   context.CancelFunc
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.fitScreen()
 	wr.OnFileDrop(ctx, func(_, _ int, paths []string) { wr.EventsEmit(ctx, "drop", paths) })
 }
 
 func (a *App) shutdown(context.Context) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, cancel := range []context.CancelFunc{a.signCancel, a.watch, a.work} {
+	for _, cancel := range []context.CancelFunc{a.signCancel, a.watch, a.work, a.actWatch} {
 		if cancel != nil {
 			cancel()
 		}
@@ -144,7 +151,33 @@ type sessionInfo struct {
 	LinkedAt  int64  `json:"linked_at"`
 }
 
+// fitScreen: with a large --scale the window may not fit; keep it within the screen.
+func (a *App) fitScreen() {
+	if a.c.scale <= 1 {
+		return
+	}
+	screens, err := wr.ScreenGetAll(a.ctx)
+	if err != nil {
+		return
+	}
+	for _, sc := range screens {
+		if !sc.IsCurrent && len(screens) > 1 {
+			continue
+		}
+		maxW, maxH := sc.Size.Width, sc.Size.Height*95/100 // leave room for a panel
+		w, h := wr.WindowGetSize(a.ctx)
+		if maxW <= 0 || maxH <= 0 || (w <= maxW && h <= maxH) {
+			return
+		}
+		wr.WindowSetMinSize(a.ctx, min(w, maxW), min(h, maxH))
+		wr.WindowSetSize(a.ctx, min(w, maxW), min(h, maxH))
+		wr.WindowCenter(a.ctx)
+		return
+	}
+}
+
 type appInfo struct {
+	Scale      float64      `json:"scale"`
 	Version    string       `json:"version"`
 	OS         string       `json:"os"`
 	Session    *sessionInfo `json:"session"`
@@ -154,7 +187,7 @@ type appInfo struct {
 }
 
 func (a *App) Info() appInfo {
-	info := appInfo{Version: version, OS: osName(), Prefs: loadPrefs(), PTVersion: ptVersion, SystemLang: systemLang()}
+	info := appInfo{Scale: a.c.scale, Version: version, OS: osName(), Prefs: loadPrefs(), PTVersion: ptVersion, SystemLang: systemLang()}
 	if s := loadSession(); s != nil {
 		info.Session = &sessionInfo{User: s.User, Instance: s.Instance, URL: s.URL, Host: hostOf(s.URL),
 			ExpiresAt: s.ExpiresAt, LinkedAt: sessionTime()}
@@ -527,6 +560,68 @@ func (a *App) Activation(license string, renew bool) (*activation, error) {
 		return nil, errors.New("not signed in to Citadel")
 	}
 	return s.activation(license, renew)
+}
+
+// WatchActivation keeps a request open on Citadel until the tablet uses the license: since is
+// the license's activated_at as shown (0 = never activated), code the activation code shown.
+// Emits "activation" with the new state when the license gets activated (activated: true) or
+// its code changes (a new one was made, here or on Citadel). Stops by itself after activating.
+func (a *App) WatchActivation(license string, since int64, code string) {
+	a.StopActivation()
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.mu.Lock()
+	a.actWatch = cancel
+	a.mu.Unlock()
+	go func() {
+		defer cancel()
+		fails := 0
+		for ctx.Err() == nil {
+			s := loadSession()
+			if s == nil {
+				return
+			}
+			start := time.Now()
+			act, err := s.activationWait(ctx, license, false, 25, since)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				fails++
+				sleepCtx(ctx, time.Duration(min(30, 2*fails))*time.Second)
+				continue
+			}
+			fails = 0
+			// Citadel 0.6.0 has no activated_at: there the code shown being used up tells it
+			activated := act.ActivatedAt > since ||
+				(act.ActivatedAt == 0 && code != "" && act.Code == "" && act.Activated)
+			if activated || act.Code != code {
+				wr.EventsEmit(a.ctx, "activation", map[string]any{"activated": activated, "state": act})
+				if activated {
+					return
+				}
+				code = act.Code
+			}
+			if time.Since(start) < time.Second { // a Citadel that does not wait: ask every 2 s
+				sleepCtx(ctx, 2*time.Second)
+			}
+		}
+	}()
+}
+
+func (a *App) StopActivation() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.actWatch != nil {
+		a.actWatch()
+		a.actWatch = nil
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
 }
 
 // --- settings ----------------------------------------------------------------------------

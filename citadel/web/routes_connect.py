@@ -1,11 +1,14 @@
 """/connect: a signed-in user lets an lvs-installer in with the code it shows, and the
 installer's API (link, token, images, downloads, activation codes), authorized by that token."""
+import asyncio
+import time
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 import segno
 
-from citadel import db, installer_links, licenses
+from citadel import db, installer_links, licenses, live
 from citadel.protocol import format_secret, license_id, qr_text
 from citadel.security import clear_failures, record_failure, throttled
 from citadel.web import deps
@@ -166,7 +169,9 @@ def _activation(row) -> dict:
     """What the installer shows at the end: the QR and the typed code, or that the tablet is
     already activated and a new code is needed."""
     secret = row["activation_secret"]
+    info = licenses.device_info(row)
     out = {"license": license_id(row["number"]), "activated": row["activated_at"] is not None,
+           "activated_at": row["activated_at"], "device": {k: info.get(k) for k in ("model", "serial")},
            "revoked": row["state"] == "revoked", "code": None, "qr_text": None, "qr_svg": None}
     if secret and row["state"] != "revoked":
         text = qr_text(row["number"], secret)
@@ -176,13 +181,38 @@ def _activation(row) -> dict:
     return out
 
 
+WAIT_MAX = 30
+
+
 @router.get("/api/installer/licenses/{number}/activation")
-async def api_activation(request: Request, number: int):
+async def api_activation(request: Request, number: int, wait: int = 0, since: int = 0):
+    """With wait (seconds, at most 30) the answer waits until the license is activated after
+    `since` (its activated_at as last seen, 0 = never): the installer hears the tablet use the
+    code the moment it happens."""
     if _token(request) is None:
         return _error(401, "unauthorized")
-    row = licenses.get(deps.conn(request), number)
+    c = deps.conn(request)
+    row = licenses.get(c, number)
     if row is None:
         return _error(404, "not_found")
+    if wait > 0 and (row["activated_at"] or 0) <= since and row["state"] != "revoked":
+        w = live.subscribe(number)
+        try:
+            deadline = time.monotonic() + min(wait, WAIT_MAX)
+            while (left := deadline - time.monotonic()) > 0:
+                try:                                # a notification, or a look every 5 s anyway
+                    await asyncio.wait_for(w.queue.get(), min(left, 5))
+                except TimeoutError:
+                    pass
+                if await request.is_disconnected():
+                    break
+                row = licenses.get(c, number)
+                if row is None or (row["activated_at"] or 0) > since or row["state"] == "revoked":
+                    break
+        finally:
+            live.unsubscribe(number, w)
+        if row is None:
+            return _error(404, "not_found")
     return JSONResponse(_activation(row), headers={"Cache-Control": "no-store"})
 
 

@@ -19,9 +19,16 @@ lvs-installer verify --device 0001-1.lvsimg                                     
 
 `lvs-installer` with no command opens the graphical installer: sign in to Citadel or pick an
 `.lvsimg` (also by dragging it onto the window), keep or erase the tablet's data, connect the
-tablet, write it, and at the end the activation QR. *Settings* has the Citadel account, the
+tablet, write it (each step's circle fills up as it goes), and at the end the activation QR;
+when signed in, the installer then waits for the tablet and shows the moment it uses the
+license (model, serial, time). *Settings* has the Citadel account, the
 cache, diagnostics, the fastboot program (download Google's platform-tools with one click),
 the history of installs with fastboot's output, and the language (Italian, English).
+
+Text too small (HiDPI screens with fractional scaling, e.g. Hyprland)? Start it with
+`lvs-installer --scale 1.5`, or set `LVS_INSTALLER_SCALE=1.5` (a decimal comma works too):
+the window and everything in it grow by that factor. Values from 0.5 to 3 are tested; up to 5
+is accepted. With a large scale the window is kept within the screen.
 
 Release files:
 

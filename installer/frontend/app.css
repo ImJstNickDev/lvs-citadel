@@ -257,3 +257,18 @@ table.t .num { font-family: var(--mono); color: var(--mute); margin-right: 12px;
 .drop.over { border-color: var(--red); background: rgba(217,43,34,.06); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* step rings: each step fills up as it goes */
+.ring { display: block; }
+.ring .bg { fill: none; stroke: #2c2c33; stroke-width: 2.2; }
+.ring .fg { fill: none; stroke: var(--red); stroke-width: 2.2; stroke-linecap: round; transition: stroke-dasharray .15s linear; }
+.phases li.cur .tm { color: var(--mute); font-variant-numeric: tabular-nums; }
+
+/* waiting for the tablet to use the license, then activated */
+.act-wait { display: flex; align-items: center; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line);
+  font-size: 14px; color: var(--mute); }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; animation: pulse 1.6s ease-out infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(70,182,99,.55); } 80%, 100% { box-shadow: 0 0 0 9px rgba(70,182,99,0); } }
+.act.act-ok { border-color: rgba(70,182,99,.45); background: rgba(70,182,99,.06); animation: enter .35s var(--ease); }
+.act-check { width: 96px; height: 96px; border-radius: 50%; background: var(--ok); display: grid; place-items: center;
+  animation: pop .4s var(--ease) backwards; }
