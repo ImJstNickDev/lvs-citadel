@@ -121,6 +121,29 @@ def test_extract_native_libs(tmp_path):
     assert apk.extract_native_libs(f, tmp_path / "none") is None and not (tmp_path / "none").exists()
 
 
+def test_libs_in_place(tmp_path):
+    f = tmp_path / "a.apk"
+    so = {"lib/arm64-v8a/libapp.so": b"64" * 5000, "lib/arm64-v8a/libb.so": b"b" * 10, "lib/armeabi-v7a/libapp.so": b"32"}
+    f.write_bytes(make_apk("org.example.app", 1, extract_libs=False, stored=so))
+    assert apk.read(f).package == "org.example.app"            # the extra element does not disturb
+    assert apk.libs_in_place(f) == "arm64"
+    with zipfile.ZipFile(f) as z:                               # and the libraries really are aligned
+        for i in z.infolist():
+            if i.filename.endswith(".so"):
+                assert z.read(i) == so[i.filename]
+    # any condition missing: extracted as before
+    f.write_bytes(make_apk("org.example.app", 1, extract_libs=True, stored=so))
+    assert apk.libs_in_place(f) is None
+    f.write_bytes(make_apk("org.example.app", 1, stored=so))                   # no attribute: extracted
+    assert apk.libs_in_place(f) is None
+    f.write_bytes(make_apk("org.example.app", 1, extract_libs=False, files=so))    # compressed
+    assert apk.libs_in_place(f) is None
+    f.write_bytes(make_apk("org.example.app", 1, extract_libs=False, stored=so, align=4))   # not page-aligned
+    assert apk.libs_in_place(f) is None
+    f.write_bytes(make_apk("org.example.app", 1, extract_libs=False))         # no libraries
+    assert apk.libs_in_place(f) is None
+
+
 def test_wallpaper_render(tmp_path):
     Image.new("RGB", (320, 200), (0, 0, 0)).save(tmp_path / "home.png")
     (tmp_path / "branding.json").write_text(json.dumps({"v": 1, "home": {
@@ -498,3 +521,33 @@ def test_metadata_image_gives_the_same_system_as_a_full_copy(tmp_path):
     assert h_full.digest() == h_meta.digest() == h_alone.digest() == hashlib.sha256(full.read_bytes()).digest()
     assert s_full == s_meta == s_both and s_full["changed_blocks"] > 0
     assert (tmp_path / "d-full").read_bytes() == (tmp_path / "d-meta").read_bytes() == (tmp_path / "d-both").read_bytes()
+
+
+@needs_e2fs
+def test_embedded_native_libs_switch(cfg, owner_client):
+    import dataclasses
+    c = owner_client
+    number = new_license(c)
+    rel = add_release(cfg)
+    upload(c, make_apk(catalog.SENTINEL, 20, "0.2.0"))
+    upload(c, make_apk("org.example.flutter", 3, "3.0", extract_libs=False,
+                       stored={"lib/arm64-v8a/libapp.so": b"\x7fELF" + os.urandom(9000)}))
+    lib = "/system/product/app/org.example.flutter/lib/arm64/libapp.so"
+    present = []
+    for on in (False, True):
+        csrf = csrf_of(c.get(f"/licenses/{number}").text)
+        c.post(f"/licenses/{number}/builds", data={"csrf": csrf, "release": rel.name, "app": ["org.example.flutter"]})
+        build = run_worker(dataclasses.replace(cfg, embedded_native_libs=on))[0]
+        assert build["state"] == "done", build["error"]
+        flashed = Path(cfg.builds_dir / "flashed.img")
+        shutil.copyfile(rel / "system.img", flashed)
+        with zipfile.ZipFile(cfg.builds_dir / build["file"]) as z:
+            (cfg.builds_dir / "d.simg").write_bytes(z.read("system.delta.simg"))
+        with open(flashed, "r+b") as f:
+            for first, ctype, nblk, data in sparse.chunks(cfg.builds_dir / "d.simg"):
+                if ctype in (sparse.RAW, sparse.FILL):
+                    f.seek(first * sparse.BLK)
+                    f.write(data if ctype == sparse.RAW else data * (nblk * sparse.BLK // 4))
+        present.append(ext4.exists(flashed, lib))
+        assert ext4.exists(flashed, "/system/product/app/org.example.flutter/org.example.flutter.apk")
+    assert present == [True, False]          # off (the default): extracted; on: only in the APK

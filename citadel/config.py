@@ -11,6 +11,10 @@ class Config:
     host: str              # listen address (the container listens on all interfaces)
     public_url: str        # initial value; the instance setting wins once set
     trusted_proxies: str   # passed to uvicorn's forwarded_allow_ips
+    # apps whose native libraries are stored uncompressed and aligned in the APK (and that ask
+    # not to extract them) get no extracted copy in lib/<isa>/: smaller images. Off until it is
+    # proven on a tablet that such a preinstalled app still finds its libraries.
+    embedded_native_libs: bool = False
 
     @property
     def db_path(self) -> Path:
@@ -48,4 +52,5 @@ def load() -> Config:
         host=os.environ.get("CITADEL_HOST", "0.0.0.0"),
         public_url=os.environ.get("CITADEL_PUBLIC_URL", "").rstrip("/"),
         trusted_proxies=os.environ.get("CITADEL_TRUSTED_PROXIES", "*"),
+        embedded_native_libs=os.environ.get("CITADEL_EMBEDDED_NATIVE_LIBS", "").lower() in ("1", "true", "yes"),
     )

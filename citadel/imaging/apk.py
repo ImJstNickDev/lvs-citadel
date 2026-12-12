@@ -11,6 +11,8 @@ RES_XML_RESOURCE_MAP = 0x0180
 UTF8_FLAG = 0x100
 ATTR_VERSION_CODE = 0x0101021B
 ATTR_VERSION_NAME = 0x0101021C
+ATTR_EXTRACT_NATIVE_LIBS = 0x010104EA
+TYPE_INT_BOOLEAN = 0x12
 TYPE_STRING = 0x03
 TYPE_INT_DEC = 0x10
 TYPE_INT_HEX = 0x11
@@ -126,5 +128,62 @@ def extract_native_libs(path, dest) -> str | None:
             dest.mkdir(parents=True, exist_ok=True)
             for n in libs:
                 (dest / PurePosixPath(n).name).write_bytes(z.read(n))
+            return isa
+    return None
+
+
+def _attrs_of(buf: bytes, tag: str) -> dict | None:
+    """The attributes of the first <tag> element of a binary manifest (resource ids as keys
+    where the resource map has them), None if there is none."""
+    _, header_size, size = struct.unpack_from("<HHI", buf, 0)
+    strings: list[str] = []
+    resmap: list[int] = []
+    off = header_size
+    while off + 8 <= min(size, len(buf)):
+        ctype, chs, csize = struct.unpack_from("<HHI", buf, off)
+        if csize < 8:
+            raise ApkError("corrupt manifest")
+        if ctype == RES_STRING_POOL:
+            strings = _strings(buf, off)
+        elif ctype == RES_XML_RESOURCE_MAP:
+            resmap = list(struct.unpack_from(f"<{(csize - chs) // 4}I", buf, off + chs))
+        elif ctype == RES_XML_START_ELEMENT:
+            _, name, attr_start, attr_size, attr_count = struct.unpack_from("<IIHHH", buf, off + chs)
+            if strings[name] == tag:
+                attrs: dict = {}
+                for i in range(attr_count):
+                    a = off + chs + attr_start + i * attr_size
+                    _, aname, raw, _, _, dtype, data = struct.unpack_from("<IIIHBBI", buf, a)
+                    key = resmap[aname] if aname < len(resmap) else strings[aname]
+                    attrs[key] = (dtype, data, strings[raw] if raw != 0xFFFFFFFF else None)
+                return attrs
+        off += csize
+    return None
+
+
+def libs_in_place(path) -> str | None:
+    """The ISA whose libraries Android can load straight from this APK, else None: the app asks
+    not to extract them (extractNativeLibs="false") and every library of its best ABI is stored
+    uncompressed at a 4096-byte boundary (zipalign -p), as the loader maps them from the APK."""
+    with zipfile.ZipFile(path) as z, open(path, "rb") as f:
+        try:
+            app = _attrs_of(z.read("AndroidManifest.xml"), "application") or {}
+        except (KeyError, struct.error, IndexError):
+            return None
+        flag = app.get(ATTR_EXTRACT_NATIVE_LIBS)
+        if not flag or flag[0] != TYPE_INT_BOOLEAN or flag[1] != 0:
+            return None
+        infos = [i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
+        for abi, isa in ABIS:
+            libs = [i for i in infos if PurePosixPath(i.filename).parent == PurePosixPath("lib", abi)]
+            if not libs:
+                continue
+            for i in libs:
+                if i.compress_type != zipfile.ZIP_STORED:
+                    return None
+                f.seek(i.header_offset + 26)
+                name_len, extra_len = struct.unpack("<HH", f.read(4))
+                if (i.header_offset + 30 + name_len + extra_len) % 4096:
+                    return None
             return isa
     return None

@@ -400,6 +400,8 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
         for app in apps:
             home = f"{APP_DIR}/{app.package}"
             files.append(ext4.Entry(f"{home}/{app.package}.apk", app.path))
+            if cfg.embedded_native_libs and apk.libs_in_place(app.path):
+                continue                    # loaded from the APK: no second copy (see Config)
             libs = work / "libs" / app.package
             isa = apk.extract_native_libs(app.path, libs)
             if isa:
