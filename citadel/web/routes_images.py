@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
-from citadel import __version__, db, licenses
+from citadel import __version__, db, fleet, licenses
 from citadel.i18n import known_error, translator
 from citadel.imaging import builder, catalog, importer, inventory, wallpaper
 from citadel.protocol import license_id
@@ -534,9 +534,11 @@ async def cleanup(request: Request):
 @router.get("/apps")
 async def apps_page(request: Request):
     deps.user(request)
+    sent = [int(b) for b in request.query_params.get("batches", "").split(",") if b.isdigit()][:50]
     return deps.render(request, "apps/list.html", apps=catalog.apps(_cfg(request).apps_dir),
                        sentinel=catalog.SENTINEL, notice=request.query_params.get("notice"),
-                       error=request.query_params.get("error"))
+                       versions=fleet.app_versions(deps.conn(request), _cfg(request).apps_dir), sent_batches=sent,
+                       notice_args={"n": len(sent)}, error=request.query_params.get("error"))
 
 
 @router.post("/apps")

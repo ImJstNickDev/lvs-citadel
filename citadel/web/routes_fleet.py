@@ -59,7 +59,13 @@ async def fleet_action(request: Request):
     except Invalid as e:
         return _back("/devices", error=str(e))
     bid, done = fleet.run(c, kind, args, app, numbers, me)
-    ip = deps.client_ip(request)
+    _announce(request, kind, args, bid, done)
+    return RedirectResponse(f"/devices/actions/{bid}", status_code=303)
+
+
+def _announce(request: Request, kind: str, args: dict, bid: int, done: list[dict]) -> None:
+    """The audit entries of a batch (one per tablet and one for the batch) and the wake-ups."""
+    me, c, ip = deps.user(request), deps.conn(request), deps.client_ip(request)
     note = f"(#{bid})"
     for d in done:
         if d["skipped"]:
@@ -78,7 +84,31 @@ async def fleet_action(request: Request):
         live.wake(n)
     sent = sum(1 for d in done if not d["skipped"])
     db.audit(c, "fleet.action", user=me, target=f"#{bid}", detail=f"{kind} {fleet.summary(kind, args)} → {sent}/{len(done)}", ip=ip)
-    return RedirectResponse(f"/devices/actions/{bid}", status_code=303)
+
+
+@router.post("/apps/update")
+async def apps_update(request: Request):
+    """Updates the tablets that run an older version of an app ("package", repeated; none: every
+    app) to the catalogue's newest, one action per app."""
+    me = deps.user(request)
+    data = await deps.form_multi(request)
+    c = deps.conn(request)
+    cfg = request.app.state.cfg
+    packages = [str(p) for p in data.getlist("package")] or None
+    batches = []
+    for pkg, tabs in fleet.app_versions(c, cfg.apps_dir)["outdated"].items():
+        if packages is not None and pkg not in packages:
+            continue
+        app = catalog.latest([a for a in catalog.apps(cfg.apps_dir) if a.package == pkg])[pkg]
+        args = {"ref": app.ref}
+        bid, done = fleet.run(c, "app_install", args, app, [t["number"] for t in tabs], me)
+        _announce(request, "app_install", args, bid, done)
+        batches.append(bid)
+    if not batches:
+        return _back("/apps#versions", notice="app.nothing_to_update")
+    if len(batches) == 1:
+        return RedirectResponse(f"/devices/actions/{batches[0]}", status_code=303)
+    return _back(f"/apps?batches={','.join(map(str, batches))}#versions", notice="app.updates_sent")
 
 
 @router.get("/devices/actions/{bid}")

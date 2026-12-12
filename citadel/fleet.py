@@ -261,3 +261,39 @@ def recent(conn: sqlite3.Connection, limit: int = 6) -> list[dict]:
             p.pop("items")
             out.append(p)
     return out
+
+
+# --- app versions across the fleet ----------------------------------------------------------
+
+def app_versions(conn: sqlite3.Connection, apps_dir) -> dict:
+    """For every app of the catalogue, its version on each active tablet (from the inventory
+    Sentinel sends): "ok" (the catalogue's newest or later), "old", "pending" (an install of
+    the newest is queued) or missing. `outdated` lists, per package, the tablets to update."""
+    latest = catalog.latest(catalog.apps(apps_dir))
+    pkgs = sorted(latest, key=lambda p: (p != catalog.SENTINEL, p))
+    queued: set[tuple[int, str, int]] = set()
+    for r in conn.execute("SELECT license, args FROM commands WHERE type = 'app_install' AND state = 'pending'"):
+        a = json.loads(r["args"])
+        queued.add((r["license"], a.get("package"), a.get("version_code")))
+    tablets, outdated, labels = [], {p: [] for p in pkgs}, {}
+    for r in conn.execute("SELECT number, label, apps, apps_at FROM licenses WHERE state = 'active' "
+                          "AND activated_at IS NOT NULL ORDER BY number"):
+        inv = {a.get("p"): a for a in json.loads(r["apps"] or "[]") if isinstance(a, dict)}
+        cells = {}
+        for p in pkgs:
+            have, want = inv.get(p), latest[p]
+            if have is None:
+                cells[p] = None
+                continue
+            code = int(have.get("v") or 0)
+            state = "ok" if code >= want.version_code else \
+                "pending" if (r["number"], p, want.version_code) in queued else "old"
+            cells[p] = {"code": code, "name": have.get("n") or str(code), "state": state}
+            labels.setdefault(p, str(have.get("l") or "")[:40])
+            if state == "old":
+                outdated[p].append({"number": r["number"], "label": r["label"], "name": cells[p]["name"]})
+        tablets.append({"number": r["number"], "label": r["label"], "cells": cells, "known": r["apps"] is not None,
+                        "at": r["apps_at"]})
+    return {"apps": [latest[p] for p in pkgs], "tablets": tablets, "labels": labels,
+            "outdated": {p: v for p, v in outdated.items() if v}}
+

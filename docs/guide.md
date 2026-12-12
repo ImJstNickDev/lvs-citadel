@@ -150,6 +150,12 @@ or on a replacement tablet), issue a new one: **License → Activation**.
   notes, serial or label; labels, apps, users, pages, and actions such as *New license*.
   Enter opens, Ctrl+Enter opens in a new tab.
 
+**App versions on every tablet.** *Apps → On the tablets* shows, for each catalogue app, the
+version every active tablet runs (green: current, amber: older, blue: update sent, —: not
+installed, ?: not reported yet). The apps with older versions are listed with their tablets:
+*Update N* sends the newest version to those tablets, *Update all* does it for every app at
+once. Each one is an action on several tablets, followed tablet by tablet (§5).
+
 ## 6. One tablet
 
 The license's page has a header with the tablet's live state and **Actions** (restart,

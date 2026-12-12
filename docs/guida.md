@@ -152,6 +152,13 @@ Attivazione**.
   nome, note, seriale o etichetta; etichette, app, utenti, pagine e azioni come *Nuova
   licenza*. Invio apre, Ctrl+Invio apre in una nuova scheda.
 
+**Versioni delle app su ogni tablet.** *App → Sui tablet* mostra, per ogni app del catalogo,
+la versione che ha ogni tablet attivo (verde: aggiornata, ambra: più vecchia, blu:
+aggiornamento inviato, —: non installata, ?: non ancora comunicata). Le app con versioni
+vecchie sono elencate con i loro tablet: *Aggiorna N* invia la versione più recente a quei
+tablet, *Aggiorna tutto* lo fa per tutte le app insieme. Ognuna è un'azione su più tablet,
+seguita tablet per tablet (§5).
+
 ## 6. Un tablet
 
 La pagina della licenza ha in alto lo stato del tablet dal vivo e **Azioni** (riavvio,

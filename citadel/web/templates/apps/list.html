@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ t('nav.apps') }}{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -14,6 +15,57 @@
   </form>
 </header>
 {% include "_messages.html" %}
+{% set v = versions %}
+{% if v.tablets and v.apps %}
+<section class="card versions" id="versions">
+  <div class="versions-head">
+    <div>
+      <h2>{{ icon('tablet') }} {{ t('app.on_tablets') }}</h2>
+      <p class="muted small">{{ t('app.on_tablets_help') }}</p>
+    </div>
+    {% if v.outdated %}
+    {% set n_tabs = v.outdated.values() | map('length') | sum %}
+    <form method="post" action="/apps/update" data-confirm="{{ t('app.update_all_confirm', apps=v.outdated | length, n=n_tabs) }}" data-confirm-ok="{{ t('app.update_all') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="primary small">{{ icon('download') }} {{ t('app.update_all') }} · {{ n_tabs }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if sent_batches %}
+  <p class="small">{{ t('app.follow') }} {% for b in sent_batches %}<a href="/devices/actions/{{ b }}" class="mono">#{{ b }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
+  {% endif %}
+  {% if v.outdated %}
+  <ul class="updates">
+    {% for a in v.apps if a.package in v.outdated %}{% set tabs = v.outdated[a.package] %}
+    <li>
+      <div class="u-app"><strong class="mono">{{ a.package }}</strong><span class="muted small">{{ t('app.newest', version=a.version_name or a.version_code) }}</span></div>
+      <div class="u-tabs">{% for tb in tabs[:8] %}<a class="chip" href="/licenses/{{ tb.number }}#apps" title="{{ tb.label }}"><span class="mono">{{ '%04d' % tb.number }}</span> {{ tb.name }}</a>{% endfor %}{% if tabs | length > 8 %}<span class="muted small">+{{ tabs | length - 8 }}</span>{% endif %}</div>
+      <form method="post" action="/apps/update" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="package" value="{{ a.package }}">
+        <button type="submit" class="secondary small">{{ t('app.update_n', n=tabs | length) }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="ok-text small">{{ icon('check') }} {{ t('app.all_current') }}</p>
+  {% endif %}
+  <div class="table-wrap matrix-wrap"><table class="table matrix">
+    <thead><tr><th>{{ t('license.number') }}</th>{% for a in v.apps %}<th class="mono" title="{{ a.package }} · {{ a.version_name }}">{{ v.labels.get(a.package) or a.package.split('.')[-1] }}<br><span class="muted small">{{ a.version_name or a.version_code }}</span></th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for tb in v.tablets %}
+    <tr>
+      <td class="nowrap"><a href="/licenses/{{ tb.number }}#apps" class="mono">{{ '%04d' % tb.number }}</a> <span class="muted small">{{ tb.label }}</span></td>
+      {% for a in v.apps %}{% set cell = tb.cells[a.package] %}
+      <td class="cell {{ cell.state if cell else ('missing' if tb.known else 'unknown') }}">{% if cell %}{{ cell.name }}{% elif tb.known %}—{% else %}?{% endif %}</td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted small matrix-legend"><span class="cell ok">{{ t('app.cell_ok') }}</span> <span class="cell old">{{ t('app.cell_old') }}</span> <span class="cell pending">{{ t('app.cell_pending') }}</span> <span class="cell missing">— {{ t('app.cell_missing') }}</span> <span class="cell unknown">? {{ t('app.cell_unknown') }}</span></p>
+</section>
+{% endif %}
 <section class="card">
   <h2>{{ t('app.catalogue') }}</h2>
   {% if apps %}
