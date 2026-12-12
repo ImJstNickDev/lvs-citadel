@@ -69,13 +69,14 @@ func usage() {
       --control  with --scrcpy: mouse and keyboard reach the tablet
 
 Common options: --serial S, --fastboot PATH, --adb PATH
-Flash only:     --skip p1,p2, --workdir DIR (unpacked images, ~5 GB; default: next to --base)
+Flash only:     --skip p1,p2, --workdir DIR (unpacked images, ~5 GB; default: next to --base),
+                --allow-local-url (a closed image pointing at a Citadel on localhost: refused otherwise)
 `)
 }
 
 type common struct {
 	base, device, serial, fastboot, adb, mode, skip, workdir string
-	yes                                                      bool
+	yes, allowLocal                                          bool
 }
 
 func parse(name string, args []string) (*common, error) {
@@ -90,6 +91,7 @@ func parse(name string, args []string) (*common, error) {
 	fs.StringVar(&c.skip, "skip", "", "comma-separated partitions not to flash")
 	fs.StringVar(&c.workdir, "workdir", "", "folder for the unpacked images (default: the base archive's folder)")
 	fs.BoolVar(&c.yes, "yes", false, "do not ask before flashing in update mode")
+	fs.BoolVar(&c.allowLocal, "allow-local-url", false, "flash even if a closed image points at a Citadel on localhost")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -144,6 +146,17 @@ func describe(base, dev *Archive) {
 			fmt.Printf("Apps         %s\n", strings.Join(apps, ", "))
 		}
 		fmt.Printf("system hash  %s\n", d.SystemSHA256)
+		switch {
+		case d.CitadelURL == "" && d.Variant == "":
+			fmt.Println("Citadel      (not recorded: image built before Citadel 0.5)")
+		case d.Variant == "dev":
+			fmt.Printf("Citadel      %s  (development release: USB debugging open)\n", d.CitadelURL)
+		default:
+			fmt.Printf("Citadel      %s\n", d.CitadelURL)
+		}
+		if w := UnreachableCitadel(d); w != "" {
+			fmt.Printf("\nWARNING      %s.\n", w)
+		}
 	}
 }
 
@@ -242,6 +255,11 @@ func cmdFlash(args []string) error {
 	defer base.Close()
 	if dev != nil {
 		defer dev.Close()
+	}
+	if dev != nil && !c.allowLocal {
+		if w := UnreachableCitadel(dev.Manifest); w != "" {
+			return errors.New(w + " (--allow-local-url to flash it anyway)")
+		}
 	}
 	bin, err := findTool("fastboot", c.fastboot)
 	if err != nil {

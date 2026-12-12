@@ -15,7 +15,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from citadel.imaging import apk
+from citadel.imaging import apk, ext4
 
 SENTINEL = "org.lvs.sentinel"
 RELEASE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -55,6 +55,13 @@ class Release:
     def system(self) -> Partition:
         return next(p for p in self.partitions if p.name == "system")
 
+    @property
+    def variant(self) -> str:
+        """"dev" (open USB debugging, for a development Citadel reached over `adb reverse`) or
+        "closed" (every delivered tablet). Read from `ro.lvs.variant` in the system image;
+        a release without it counts as closed."""
+        return _variant(self.system.path)
+
 
 def _load_release(d: Path) -> Release:
     try:
@@ -84,6 +91,26 @@ def _load_release(d: Path) -> Release:
     missing = [p.path.name for p in parts if not p.path.is_file()]
     return Release(name, d, str(meta.get("device", "")), str(meta.get("product", "")), str(meta.get("notes", "")),
                    tuple(parts), profile, f"missing: {', '.join(missing)}" if missing else None)
+
+
+_VARIANTS: dict[tuple, str] = {}
+VARIANT_PROP = "/system/product/etc/build.prop"
+
+
+def _variant(image: Path) -> str:
+    try:
+        st = image.stat()
+    except OSError:
+        return "closed"
+    key = (str(image), st.st_size, st.st_mtime_ns)
+    if key not in _VARIANTS:
+        try:
+            props = ext4.read(image, VARIANT_PROP).decode(errors="replace")
+        except (ext4.Ext4Error, OSError):
+            props = ""
+        m = re.search(r"^ro\.lvs\.variant=(\w+)\s*$", props, re.MULTILINE)
+        _VARIANTS[key] = "dev" if m and m.group(1) == "dev" else "closed"
+    return _VARIANTS[key]
 
 
 def releases(os_dir: Path) -> list[Release]:

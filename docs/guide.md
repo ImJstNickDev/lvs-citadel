@@ -63,7 +63,14 @@ where it is done. Close it with ✕ when you no longer need it.
    images carry no wallpapers. Build the images after adding them.
 4. **The tablet's image.** On the license's page, tab **License → Device image**: choose the
    release and the apps, then *Build image*. It takes a few seconds; the result
-   (`0001-N.lvsimg`, tens of MB) appears below, ready to download.
+   (`0001-N.lvsimg`, tens of MB) appears below, ready to download, with an **Install on the
+   tablet** box: the installer for your system, both archives and the commands to copy, with
+   the real file names.
+
+The image carries the instance's **public URL**: it is how the tablet finds Citadel. A
+closed release (every delivered tablet: USB debugging off) needs a URL the tablet can
+reach, so Citadel refuses to build one while the URL is on its own machine (`localhost`,
+`127.0.0.1`); only development releases can use such a URL.
 
 The chosen apps are part of the system: they cannot be uninstalled from the tablet, but
 they can be updated (§6).
@@ -78,7 +85,8 @@ tablet's image, and the license's activation code (printed sheet or the license 
    The page shows the activation **QR code** and *Print*.
 2. **Fastboot.** Tablet off; hold **Volume down + Power**, release Power at the Lenovo logo,
    keep Volume down until the fastboot screen appears. Connect the cable.
-3. **Check** the archives and the tablet without writing anything:
+3. **Check** the archives without writing anything (the box on the license page has these
+   commands ready to copy). It also shows the Citadel URL the tablet will use:
    ```
    lvs-installer check --base base-2026.12.8.lvsimg --device 0001-3.lvsimg
    ```

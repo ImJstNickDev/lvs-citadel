@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 import sqlite3
+from urllib.parse import urlsplit
 
 from citadel import db
 from citadel.config import Config
@@ -122,6 +123,25 @@ def device_info(row: sqlite3.Row) -> dict:
         return {}
 
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def local_url(url: str) -> bool:
+    """True when a tablet can reach this Citadel only over `adb reverse` (or not at all):
+    no public URL, or one on this machine. Only a development release, with USB debugging
+    open, can use it; a closed release could never activate."""
+    try:
+        host = urlsplit(url or "").hostname
+    except ValueError:
+        return True
+    return not host or host in LOCAL_HOSTS or host.startswith("127.")
+
+
+def citadel_url(cfg: Config, conn: sqlite3.Connection) -> str:
+    """The URL written into images: the tablets' way to this instance."""
+    return db.get_setting(conn, "public_url", cfg.public_url)
+
+
 def document(cfg: Config, conn: sqlite3.Connection, number: int) -> dict:
     """`lvs.json`, written into the device image under /system/product/etc/lvs/.
 
@@ -133,7 +153,7 @@ def document(cfg: Config, conn: sqlite3.Connection, number: int) -> dict:
         "license": license_id(number),
         "instance": fingerprint(cfg.keys_dir),
         "name": db.get_setting(conn, "instance_name", "LVS Citadel"),
-        "url": db.get_setting(conn, "public_url", cfg.public_url),
+        "url": citadel_url(cfg, conn),
         "issued": db.now(),
     }
     return {"v": 1, "instance_key": b64u(public_spki(cfg.keys_dir)), "license": sign(cfg.keys_dir, payload)}

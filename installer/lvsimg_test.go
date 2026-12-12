@@ -159,3 +159,26 @@ func TestReleaseMismatch(t *testing.T) {
 		t.Fatalf("expected release mismatch, got %v", err)
 	}
 }
+
+func TestUnreachableCitadel(t *testing.T) {
+	cases := []struct {
+		url, variant string
+		bad          bool
+	}{
+		{"", "", false}, // built before Citadel 0.5: not judged
+		{"https://citadel.example.org", "closed", false},
+		{"http://127.0.0.1:18080", "dev", false}, // adb reverse
+		{"http://127.0.0.1:18080", "closed", true},
+		{"http://localhost:8000", "", true},
+		{"", "closed", true},
+	}
+	for _, c := range cases {
+		m := Manifest{Kind: "license", CitadelURL: c.url, Variant: c.variant}
+		if got := UnreachableCitadel(m) != ""; got != c.bad {
+			t.Errorf("%q %q: got %v, want %v", c.url, c.variant, got, c.bad)
+		}
+	}
+	if UnreachableCitadel(Manifest{Kind: "base", CitadelURL: "http://127.0.0.1"}) != "" {
+		t.Error("base archives carry no URL")
+	}
+}

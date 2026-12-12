@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from citadel import db
+from citadel import __version__, db
 from citadel.imaging import apk, builder, catalog, ext4, sparse, wallpaper
 from citadel.protocol import unb64u
 from tests.apkfactory import apk as make_apk
@@ -18,11 +18,11 @@ from tests.test_licenses import new_license
 needs_e2fs = pytest.mark.skipif(not (shutil.which("debugfs") and shutil.which("mke2fs")), reason="e2fsprogs missing")
 
 
-def make_ext4(path: Path, size_mb: int = 16) -> None:
+def make_ext4(path: Path, size_mb: int = 16, props: str = "ro.example=1\n") -> None:
     root = path.parent / "root"
     for d in ("system/product/etc", "system/product/media", "system/system_ext/priv-app", "system/etc"):
         (root / d).mkdir(parents=True, exist_ok=True)
-    (root / "system/product/etc/build.prop").write_text("ro.example=1\n")
+    (root / "system/product/etc/build.prop").write_text(props)
     env = {**os.environ, "E2FSPROGS_FAKE_TIME": ext4.FAKE_TIME}
     subprocess.run(["mke2fs", "-q", "-t", "ext4", "-b", "4096", "-U", "clear",
                     "-E", "hash_seed=00000000-0000-0000-0000-000000000000",
@@ -135,10 +135,10 @@ def test_wallpaper_render(tmp_path):
 
 # --- end to end -----------------------------------------------------------------------
 
-def add_release(cfg, name="2026.12.1"):
+def add_release(cfg, name="2026.12.1", variant=None):
     d = cfg.os_dir / name
     d.mkdir(parents=True)
-    make_ext4(d / "system.img")
+    make_ext4(d / "system.img", props="ro.example=1\n" + (f"ro.lvs.variant={variant}\n" if variant else ""))
     (d / "vbmeta.img").write_bytes(b"\x01" * 4096)
     (d / "profile.json").write_text(json.dumps({"v": 1, "device_name": "LVS Tablet {license}"}))
     parts = [{"name": n, "file": f"{n}.img", "sha256": sparse.sha256_file(d / f"{n}.img")} for n in ("vbmeta", "system")]
@@ -263,3 +263,84 @@ def test_base_archive_and_failures(cfg, owner_client):
 def test_paths_need_login(client):
     for path in ("/images", "/apps", "/builds/1/download", "/branding/home.png"):
         assert client.get(path).status_code in (303, 401, 403)
+
+
+def test_local_url():
+    from citadel.licenses import local_url
+    for url in ("", "http://127.0.0.1:18080", "http://localhost:8000", "https://localhost", "http://[::1]:80",
+                "http://127.1.2.3", "not a url"):
+        assert local_url(url), url
+    for url in ("https://citadel.example.org", "http://testserver", "https://10.0.0.5:8443"):
+        assert not local_url(url), url
+
+
+@needs_e2fs
+def test_closed_release_needs_a_reachable_url(cfg, owner_client):
+    """A closed release (adb off) with a Citadel on this machine could never activate: refused when
+    queued and when built; a development release can use it. The image records the URL it carries."""
+    c = owner_client
+    number = new_license(c)
+    closed, dev = add_release(cfg, "2026.12.1", "closed"), add_release(cfg, "2026.12.2", "dev")
+    old = add_release(cfg, "2026.12.0")                     # no ro.lvs.variant: counts as closed
+    assert catalog.release(cfg.os_dir, closed.name).variant == "closed"
+    assert catalog.release(cfg.os_dir, dev.name).variant == "dev"
+    assert catalog.release(cfg.os_dir, old.name).variant == "closed"
+    upload(c, make_apk(catalog.SENTINEL, 20, "0.2.0"))
+    page = c.get(f"/licenses/{number}").text
+    assert "data-local-url" not in page and "2026.12.2 · development" in page
+    c.post(f"/licenses/{number}/builds", data={"csrf": csrf_of(page), "release": closed.name})
+    assert run_worker(cfg)[0]["state"] == "done"            # public URL: fine
+
+    conn = db.connect(cfg.db_path)
+    db.set_setting(conn, "public_url", "http://127.0.0.1:18080")
+    conn.close()
+    page = c.get(f"/licenses/{number}").text
+    assert "data-local-url" in page and "http://127.0.0.1:18080" in page
+    assert "data-install-stuck" in page                       # that image can no longer activate a new tablet
+    csrf = csrf_of(page)
+    for rel in (closed, old):
+        r = c.post(f"/licenses/{number}/builds", data={"csrf": csrf, "release": rel.name})
+        assert r.headers["location"].endswith("error=image.local_url")
+    r = c.post(f"/licenses/{number}/builds", data={"csrf": csrf, "release": dev.name})
+    assert "image.queued" in r.headers["location"]
+    build = run_worker(cfg)[0]
+    assert build["state"] == "done", build["error"]
+    m = manifest_of(cfg.builds_dir / build["file"])
+    assert m["citadel_url"] == "http://127.0.0.1:18080" and m["variant"] == "dev"
+
+    # queued while the URL was public, built after it changed: the worker refuses too
+    conn = db.connect(cfg.db_path)
+    builder.queue(conn, "license", closed.name, "owner", number, [f"{catalog.SENTINEL}:20"])
+    conn.close()
+    build = run_worker(cfg)[0]
+    assert build["state"] == "failed" and build["error"].startswith("closed release with a local Citadel URL")
+    assert "Set the public URL under Administration" in c.get(f"/licenses/{number}").text
+    page = c.get(f"/licenses/{number}").text                 # the newest ready image is the dev one
+    assert 'id="install"' in page and "data-install-stuck" not in page
+
+
+@needs_e2fs
+def test_install_steps_on_the_license_page(cfg, owner_client):
+    """Once an image is ready, the license page shows how to flash it: the installer for the browser's
+    system, both archives and the commands with their real file names."""
+    c = owner_client
+    number = new_license(c)
+    rel = add_release(cfg)
+    upload(c, make_apk(catalog.SENTINEL, 20, "0.2.0"))
+    assert 'id="install"' not in c.get(f"/licenses/{number}").text
+    csrf = csrf_of(c.get(f"/licenses/{number}").text)
+    c.post(f"/licenses/{number}/builds", data={"csrf": csrf, "release": rel.name})
+    dev = run_worker(cfg)[0]
+    name = Path(dev["file"]).name
+    page = c.get(f"/licenses/{number}", headers={"user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0"}).text
+    assert 'id="install"' in page and "not built yet" in page          # no base archive yet
+    assert f"--device {name}" in page and "chmod +x lvs-installer-linux-amd64" in page
+    assert f"/releases/download/v{__version__}/lvs-installer-linux-amd64" in page
+
+    c.post(f"/images/{rel.name}/base", data={"csrf": csrf})
+    base = run_worker(cfg)[0]
+    page = c.get(f"/licenses/{number}", headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}).text
+    cmd = f"--base {Path(base['file']).name} --device {name}"
+    assert f".\\lvs-installer-windows-amd64.exe flash {cmd}</pre>" in page
+    assert f".\\lvs-installer-windows-amd64.exe flash {cmd} --mode new" in page
+    assert "chmod" not in page and f'href="/builds/{base["id"]}/download"' in page

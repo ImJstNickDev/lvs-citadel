@@ -1579,3 +1579,24 @@ html body dialog.dlg-palette { max-width: min(640px, calc(100vw - 2rem)); margin
 .fs-go { display: inline-flex; align-items: center; gap: .2rem; font-size: .8rem; font-weight: 560; white-space: nowrap; }
 .fs-go .i { width: 14px; height: 14px; }
 @media (prefers-reduced-motion: reduce) { .fs-ring .bar { animation: none; } }
+
+/* license image: local URL warning and the "install on the tablet" steps */
+.note { display: flex; gap: .6rem; align-items: flex-start; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: 8px; margin: .4rem 0 .9rem; }
+.note p { margin: 0; font-size: .86rem; }
+.note svg { flex: none; margin-top: .1rem; }
+.note.warn { border-color: var(--warn-line); background: linear-gradient(90deg, var(--warn-soft), transparent 85%); color: var(--text-2); }
+.note.warn svg { color: var(--warn); }
+.install-box { margin: 1.1rem 0 .4rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.install-box h3 { margin: 0 0 .7rem; display: flex; align-items: center; gap: .45rem; }
+.install-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .85rem; }
+.install-steps > li { display: flex; gap: .7rem; align-items: flex-start; }
+.install-steps > li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .35rem; }
+.install-steps .step-k { flex: none; width: 1.55rem; height: 1.55rem; border-radius: 50%; display: grid; place-items: center;
+  font-family: var(--mono); font-size: .78rem; border: 1px solid var(--line); color: var(--muted); }
+.install-steps p { margin: .2rem 0 0; }
+.install-files { display: flex; flex-wrap: wrap; gap: .45rem .6rem; align-items: center; }
+.install-files .button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.cmd.danger-cmd { border-color: var(--red-line); }
+.copyable pre.cmd.scroll { white-space: pre; word-break: normal; overflow-x: auto; min-width: 0; }
+.install-box .copyable { flex-direction: column-reverse; align-items: stretch; gap: .35rem; }
+.install-box .copyable > button { align-self: flex-end; }

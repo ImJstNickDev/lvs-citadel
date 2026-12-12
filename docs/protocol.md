@@ -362,7 +362,8 @@ Base archive (`base-<release>.lvsimg`), one per OS release:
  "release": "2026.12.1", "device": "TB-8505F", "product": "akita_row_wifi",
  "base": {"partition": "system", "sha256": "<release system>", "bytes": 4085252096},
  "delta": {"file": "system.delta.simg", "bytes": 70257484, "sha256": "…", "chunks": 236},
- "system_sha256": "<system after base + delta>", "sentinel": "0.2.0 (20)",
+ "system_sha256": "<system after base + delta>",
+ "citadel_url": "https://citadel.example.org", "variant": "closed", "sentinel": "0.2.0 (20)",
  "apps": [{"package": "org.fdroid.fdroid", "version": "2.0.3", "code": 2000053}, …],
  "instance": "…", "created": 1796742317}
 ```
@@ -370,4 +371,9 @@ Base archive (`base-<release>.lvsimg`), one per OS release:
 The delta is an Android sparse image covering the whole `system` partition: unchanged blocks
 are `DONT_CARE`, so flashing the base `system` and then the delta leaves the partition equal to
 `system_sha256`.
+
+`citadel_url` (the URL in the image's `lvs.json`) and `variant` (`closed`, or `dev` for a
+release with open USB debugging) are there since Citadel 0.5. Citadel does not build, and
+lvs-installer does not flash without `--allow-local-url`, a closed image whose URL is on
+`localhost`: such a tablet could never activate.
 

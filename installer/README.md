@@ -24,6 +24,12 @@ What `flash` does:
 5. flashes the base partitions in the release's order, the device delta right after `system`;
 6. `--mode new` only: `fastboot -w` (userdata, cache, metadata); then reboots.
 
+`check` and `flash` also show the Citadel URL written into the device image (Citadel 0.5 and
+later). A closed release pointing at a Citadel on `localhost` could never activate, so
+`flash` refuses it unless `--allow-local-url`; development releases (open USB debugging,
+`adb reverse`) may use one. The license page in Citadel shows these commands ready to copy,
+with the real file names.
+
 `--skip lk,logo` leaves partitions untouched (never `system`). The archives work fully
 offline: flashing never contacts Citadel.
 

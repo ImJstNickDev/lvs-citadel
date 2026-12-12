@@ -63,7 +63,14 @@ fa. Chiudili con ✕ quando non servono più.
    non hanno sfondi. Costruisci le immagini dopo averli aggiunti.
 4. **L'immagine del tablet.** Nella pagina della licenza, scheda **Licenza → Immagine del
    dispositivo**: scegli release e app, poi *Crea l'immagine*. Bastano pochi secondi; il
-   risultato (`0001-N.lvsimg`, decine di MB) compare sotto, pronto da scaricare.
+   risultato (`0001-N.lvsimg`, decine di MB) compare sotto, pronto da scaricare, con il
+   riquadro **Installa sul tablet**: l'installer per il tuo sistema, i due archivi e i comandi
+   da copiare, con i nomi veri dei file.
+
+L'immagine contiene l'**indirizzo pubblico** dell'istanza: è così che il tablet trova Citadel.
+Una release chiusa (tutti i tablet consegnati: debug USB spento) ha bisogno di un indirizzo
+che il tablet possa raggiungere, quindi Citadel si rifiuta di crearla finché l'indirizzo è
+sul suo stesso computer (`localhost`, `127.0.0.1`); solo le release di sviluppo possono usarlo.
 
 Le app scelte fanno parte del sistema: dal tablet non si disinstallano, ma si aggiornano (§6).
 
@@ -77,7 +84,8 @@ tablet, il codice di attivazione della licenza (foglio stampato o pagina della l
    pagina mostra il **QR di attivazione** e *Stampa*.
 2. **Fastboot.** Tablet spento; tieni **Volume giù + Accensione**, lascia Accensione al logo
    Lenovo e tieni Volume giù finché compare la schermata fastboot. Collega il cavo.
-3. **Controlla** archivi e tablet senza scrivere nulla:
+3. **Controlla** gli archivi senza scrivere nulla (il riquadro nella pagina della licenza ha
+   questi comandi pronti da copiare). Mostra anche l'indirizzo di Citadel che userà il tablet:
    ```
    lvs-installer check --base base-2026.12.8.lvsimg --device 0001-3.lvsimg
    ```

@@ -54,6 +54,7 @@ _ERRORS = [(re.compile(p), k) for p, k in (
     (r"no answer from LVS Logs$", "err.logs_silent"),
     (r"not enough space on the tablet$", "err.no_space"),
     (r"^interrupted \(worker restarted\)$", "err.build_interrupted"),
+    (r"^closed release with a local Citadel URL \((?P<url>[^)]*)\)", "err.build_local_url"),
 )]
 
 

@@ -2,6 +2,11 @@
 <section class="card" id="image">
   <h2>{{ icon('layers') }} {{ t('image.title') }}</h2>
   <p class="muted small">{{ t('image.help') }}</p>
+  {% if img_local %}
+  <div class="note warn" data-local-url>{{ icon('alert') }}
+    <p>{{ t('image.local_url_warn', url=img_url or '—') }}{% if user.role == 'owner' %} <a href="/admin/instance">{{ t('image.local_url_fix') }} →</a>{% endif %}</p>
+  </div>
+  {% endif %}
   {% if not img_releases %}
   <p class="muted">{{ t('image.no_releases') }}</p>
   {% elif not img_sentinel %}
@@ -10,7 +15,7 @@
   <form method="post" action="/licenses/{{ lic.number }}/builds" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>{{ t('image.release') }}
-      <select name="release">{% for r in img_releases %}<option value="{{ r.name }}" data-hint="{{ r.device or '' }}">{{ r.name }}</option>{% endfor %}</select>
+      <select name="release">{% for r in img_releases %}<option value="{{ r.name }}" data-hint="{{ r.device or '' }}">{{ r.name }}{% if r.name in img_dev %} · {{ t('image.variant_dev') }}{% endif %}</option>{% endfor %}</select>
     </label>
     <div class="field">
       <span class="field-k">{{ t('image.apps') }}</span>
@@ -24,6 +29,34 @@
     </div>
     <div class="form-foot"><button type="submit" class="primary small">{{ icon('layers') }} {{ t('image.build') }}</button></div>
   </form>
+  {% endif %}
+  {% if img_install %}{% set ins = img_install %}
+  <div class="install-box" id="install">
+    <h3>{{ icon('download') }} {{ t('image.install_title') }}</h3>
+    {% if ins.stuck %}<div class="note warn" data-install-stuck>{{ icon('alert') }}<p>{{ t('image.install_stuck', name=ins.device.name) }}</p></div>{% endif %}
+    <ol class="install-steps">
+      <li><span class="step-k">1</span><div><strong>{{ t('image.install_get') }}</strong>
+        <div class="install-files">
+          <a class="button primary small" href="{{ ins.installers[0].url }}" rel="noopener">{{ icon('download') }} lvs-installer · {{ ins.installers[0].label }}</a>
+          <span class="muted small">{{ t('image.install_other') }}{% for i in ins.installers[1:] %} <a href="{{ i.url }}" rel="noopener">{{ i.label }}</a>{{ ',' if not loop.last }}{% endfor %}</span>
+        </div></div></li>
+      <li><span class="step-k">2</span><div><strong>{{ t('image.install_archives') }}</strong>
+        <div class="install-files">
+          {% if ins.base %}<a class="button secondary small" href="/builds/{{ ins.base.row.id }}/download">{{ icon('download') }} <span class="mono">{{ ins.base.name }}</span> · {{ ins.base.row.bytes | size }}</a>
+          {% else %}<span class="warn-text small">{{ t('image.install_no_base', release=ins.device.row.release) }} <a href="/images">{{ t('nav.images') }} →</a></span>{% endif %}
+          <a class="button secondary small" href="/builds/{{ ins.device.row.id }}/download">{{ icon('download') }} <span class="mono">{{ ins.device.name }}</span> · {{ ins.device.row.bytes | size }}</a>
+        </div>
+        <span class="muted small">{{ t('image.install_same_folder') }}</span></div></li>
+      <li><span class="step-k">3</span><div><strong>{{ t('image.install_run') }}</strong>
+        <p class="muted small">{{ t('image.install_update_help') }}</p>
+        <div class="copyable"><pre class="cmd scroll" id="install-update">{{ ins.cmd_update }}</pre>
+          <button type="button" class="secondary small" data-copy="#install-update">{{ icon('file') }} <span class="when-idle">{{ t('viewer.copy') }}</span><span class="when-done">{{ t('viewer.copied') }}</span></button></div>
+        <p class="muted small">{{ t('image.install_new_help') }}</p>
+        <div class="copyable"><pre class="cmd scroll danger-cmd" id="install-new">{{ ins.cmd_new }}</pre>
+          <button type="button" class="secondary small" data-copy="#install-new">{{ icon('file') }} <span class="when-idle">{{ t('viewer.copy') }}</span><span class="when-done">{{ t('viewer.copied') }}</span></button></div>
+      </div></li>
+    </ol>
+  </div>
   {% endif %}
   {% if img_builds %}
   <h3>{{ t('image.recent') }}</h3>

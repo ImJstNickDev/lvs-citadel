@@ -201,6 +201,9 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> di
     sentinel, apps = _resolve_apps(cfg, json.loads(row["apps"]))
     base = rel.system
     _check_release(cfg, rel, [base])
+    url = licenses.citadel_url(cfg, conn)
+    if rel.variant != "dev" and licenses.local_url(url):
+        raise BuildError(f"closed release with a local Citadel URL ({url or 'none'}): the tablet could never activate")
     work = _workdir(cfg, row["id"])
     try:
         files: list[ext4.Entry] = [ext4.Entry(SENTINEL_APK, sentinel.path)]
@@ -247,6 +250,7 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row) -> di
                    "delta": {"file": "system.delta.simg", "bytes": delta.stat().st_size,
                              "sha256": sparse.sha256_file(delta), **stats},
                    "system_sha256": target_sha,
+                   "citadel_url": url, "variant": rel.variant,
                    "sentinel": f"{sentinel.version_name} ({sentinel.version_code})",
                    "apps": [{"package": a.package, "version": a.version_name, "code": a.version_code} for a in apps],
                    "created": db.now(), "instance": fingerprint(cfg.keys_dir)}

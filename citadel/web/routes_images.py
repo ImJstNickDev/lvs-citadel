@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
-from citadel import db, licenses
+from citadel import __version__, db, licenses
 from citadel.imaging import builder, catalog, wallpaper
 from citadel.protocol import license_id
 from citadel.web import deps
@@ -101,9 +101,52 @@ def license_context(request: Request, number: int) -> dict:
     builds = _builds(request, "WHERE kind = 'license' AND license = ?", (number,), limit=10)
     last = builds[0]["row"] if builds else None
     chosen = {a.split(":", 1)[0] for a in json.loads(last["apps"])} if last else set(latest)
-    return {"img_releases": [r for r in catalog.releases(cfg.os_dir) if not r.problem],
+    url = licenses.citadel_url(cfg, deps.conn(request))
+    rels = [r for r in catalog.releases(cfg.os_dir) if not r.problem]
+    return {"img_releases": rels, "img_dev": {r.name for r in rels if r.variant == "dev"},
+            "img_url": url, "img_local": licenses.local_url(url),
             "img_apps": sorted(latest.values(), key=lambda a: a.package), "img_sentinel": sentinel,
-            "img_builds": builds, "img_chosen": chosen, "refresh": _active(builds)}
+            "img_builds": builds, "img_chosen": chosen, "refresh": _active(builds),
+            "img_install": _install(request, builds)}
+
+
+INSTALLER_URL = "https://github.com/ImJstNickDev/lvs-citadel/releases/download/v{version}/{name}"
+INSTALLERS = (("linux", "amd64", "Linux"), ("linux", "arm64", "Linux ARM"), ("windows", "amd64", "Windows"),
+              ("darwin", "arm64", "macOS Apple"), ("darwin", "amd64", "macOS Intel"))
+
+
+def installers(user_agent: str) -> list[dict]:
+    """lvs-installer downloads for this Citadel's version, the one for the browser's system first."""
+    ua = (user_agent or "").lower()
+    first = "windows" if "windows" in ua else "darwin" if "mac os" in ua or "macintosh" in ua else "linux"
+    out = []
+    for os_, arch, label in INSTALLERS:
+        name = f"lvs-installer-{os_}-{arch}" + (".exe" if os_ == "windows" else "")
+        out.append({"os": os_, "label": label, "name": name,
+                    "url": INSTALLER_URL.format(version=__version__, name=name)})
+    out.sort(key=lambda i: i["os"] != first)          # stable: amd64 before arm64 on Linux
+    return out
+
+
+def _install(request: Request, builds: list) -> dict | None:
+    """The newest ready device image, its base archive and the commands to flash them."""
+    ready = next((b for b in builds if b["row"]["state"] == "done" and b["name"]), None)
+    if ready is None:
+        return None
+    bases = _builds(request, "WHERE kind = 'base' AND release = ? AND state = 'done'", (ready["row"]["release"],),
+                    limit=1)
+    base = bases[0] if bases and bases[0]["name"] else None
+    tools = installers(request.headers.get("user-agent", ""))
+    exe = tools[0]["name"]
+    run = f".\\{exe}" if exe.endswith(".exe") else f"./{exe}"
+    prep = [] if exe.endswith(".exe") else [f"chmod +x {exe}"]
+    args = f"--base {base['name'] if base else 'base-' + ready['row']['release'] + '.lvsimg'} --device {ready['name']}"
+    rel = catalog.release(_cfg(request).os_dir, ready["row"]["release"])
+    stuck = (rel is None or rel.variant != "dev") and licenses.local_url(
+        licenses.citadel_url(_cfg(request), deps.conn(request)))
+    return {"device": ready, "base": base, "installers": tools, "stuck": stuck,
+            "cmd_update": "\n".join(prep + [f"{run} check {args}", f"{run} flash {args}"]),
+            "cmd_new": "\n".join(prep + [f"{run} flash {args} --mode new"])}
 
 
 @router.post("/licenses/{number}/builds")
@@ -121,6 +164,8 @@ async def queue_license(request: Request, number: int):
         return RedirectResponse(f"/licenses/{number}?error=image.no_release", status_code=303)
     if sentinel is None:
         return RedirectResponse(f"/licenses/{number}?error=image.no_sentinel", status_code=303)
+    if rel.variant != "dev" and licenses.local_url(licenses.citadel_url(cfg, c)):
+        return RedirectResponse(f"/licenses/{number}?error=image.local_url", status_code=303)
     wanted = set(data.getlist("app"))
     refs = [sentinel.ref] + [a.ref for p, a in sorted(latest.items()) if p in wanted and p != catalog.SENTINEL]
     builder.queue(c, "license", rel.name, me["username"], number, refs)

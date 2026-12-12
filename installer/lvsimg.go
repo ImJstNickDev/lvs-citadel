@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // Envelope is manifest.json: a payload signed by the Citadel instance key.
@@ -53,6 +55,8 @@ type Manifest struct {
 		SHA256 string `json:"sha256"`
 	} `json:"delta"`
 	SystemSHA256 string `json:"system_sha256"`
+	CitadelURL   string `json:"citadel_url"` // where the tablet will look for Citadel (since Citadel 0.5)
+	Variant      string `json:"variant"`     // "dev" (open USB debugging) or "closed"
 	Sentinel     string `json:"sentinel"`
 	Apps         []struct {
 		Package string `json:"package"`
@@ -279,3 +283,29 @@ func (a *Archive) Extract(name, dir, wantSHA string, wantBytes int64, progress f
 type nopCloser struct{ io.Writer }
 
 func (nopCloser) Close() error { return nil }
+
+// localURL reports whether a tablet could reach this Citadel URL only over adb reverse:
+// empty, or on the PC itself.
+func localURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return true
+	}
+	h := u.Hostname()
+	return h == "" || h == "localhost" || h == "::1" || strings.HasPrefix(h, "127.")
+}
+
+// UnreachableCitadel explains why a device image could never activate, or returns "":
+// a closed release (no USB debugging, so no adb reverse) pointing at a local Citadel.
+// Images built before Citadel 0.5 do not record the URL and are not judged.
+func UnreachableCitadel(m Manifest) string {
+	if m.Kind != "license" || m.CitadelURL == "" && m.Variant == "" {
+		return ""
+	}
+	if m.Variant != "dev" && localURL(m.CitadelURL) {
+		return fmt.Sprintf("the image points at Citadel %q, on the PC that built it, and the release is closed: "+
+			"the tablet could never reach Citadel to activate. Set the public URL in Citadel and build the image again",
+			m.CitadelURL)
+	}
+	return ""
+}
