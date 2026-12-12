@@ -1,4 +1,5 @@
 """Instance administration (Owner only): users, instance settings, backups."""
+import asyncio
 import json
 import secrets
 from datetime import datetime, timedelta
@@ -7,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from starlette.datastructures import UploadFile
 
-from citadel import backup, db, retention
+from citadel import backup, db, readiness, retention
 from citadel.instance_keys import fingerprint
 from citadel.security import hash_password
 from citadel.web import deps, health
@@ -112,6 +113,7 @@ async def instance_save(request: Request):
     db.set_setting(c, "instance_name", name)
     db.set_setting(c, "public_url", url)
     db.audit(c, "instance.settings", user=me, detail=f"{name} {url}", ip=deps.client_ip(request))
+    await asyncio.to_thread(readiness.probe_fresh, request.app.state.cfg)       # the Overview says at once if it works
     return RedirectResponse("/admin/instance?notice=common.saved", status_code=303)
 
 

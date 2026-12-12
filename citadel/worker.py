@@ -9,7 +9,7 @@ import signal
 import threading
 import time
 
-from citadel import backup, db
+from citadel import backup, db, readiness
 from citadel.config import Config
 from citadel.imaging import builder
 
@@ -87,6 +87,10 @@ class Worker:
                             log.info("nightly backup: %s", backup.run_nightly(cfg, conn).name)
                         except Exception:
                             log.exception("nightly backup failed")
+                    if readiness.probe_due(conn, cfg):
+                        r = readiness.probe_now(conn, cfg)
+                        if not r["ok"] and r["reason"] != "skipped":
+                            log.warning("public URL %s not reachable: %s", r["url"], r["reason"])
                 row = builder.claim_next(conn)
                 if row is None:
                     self.stop.wait(POLL_SECONDS)

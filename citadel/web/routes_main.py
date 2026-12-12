@@ -1,10 +1,12 @@
 """Dashboard, audit log, health check."""
+import asyncio
+
 from fastapi import APIRouter, Request
 from urllib.parse import urlsplit
 
 from fastapi.responses import RedirectResponse
 
-from citadel import db, licenses, live, logs
+from citadel import db, licenses, live, logs, readiness
 from citadel.protocol import license_id
 from citadel.i18n import LANGS
 from citadel.instance_keys import fingerprint
@@ -29,6 +31,7 @@ async def dashboard(request: Request):
     entries = [e for e in logs.grouped(logs.entries(c, logs.Filters(), limit=40)[0]) if e["category"] != "access"][:10]
     builds = c.execute("SELECT state, COUNT(*) FROM builds GROUP BY state").fetchall()
     return deps.render(request, "dashboard.html", first_steps=first_steps(c, deps.user(request), rows),
+                       ready=_ready(request, c),
                        devices_total=len(activated),
                        devices_online=sum(1 for i in tablets if i["online"]),
                        tablets=tablets[:8],
@@ -66,6 +69,23 @@ def first_steps(c, u, rows) -> dict | None:
     nxt = next(i for i in items if not i["done"])
     nxt["next"] = True
     return {"items": items, "done": n, "total": len(items)}
+
+
+def _ready(request: Request, c) -> dict:
+    out = readiness.summary(readiness.checks(request.app, c))
+    for i in out["items"]:
+        if i["args"].get("at"):
+            i["args"]["when"] = deps.templates.env.filters["ts"](i["args"]["at"])
+    return out
+
+
+@router.post("/readiness/check")
+async def readiness_check(request: Request):
+    """Probes the public URL now (the worker does it every 10 minutes) and goes back to the Overview."""
+    deps.user(request)
+    await deps.form(request)
+    await asyncio.to_thread(readiness.probe_fresh, request.app.state.cfg)
+    return RedirectResponse("/#ready", status_code=303)
 
 
 @router.post("/first-steps/hide")

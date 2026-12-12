@@ -42,6 +42,37 @@
 </section>
 {% endif %}
 
+{% if ready %}
+<section class="card ready ready-{{ ready.level }}" id="ready" data-ready="{{ ready.level }}">
+  <div class="ready-head">
+    <span class="ready-mark">{{ icon('check' if ready.level == 'ok' else 'alert') }}</span>
+    <div>
+      <h2>{{ t('ready.title_ok') if ready.level == 'ok' else t('ready.title') }}</h2>
+      <p class="muted small">{{ t('ready.sub', ok=ready.ok, total=ready.total) }}</p>
+    </div>
+    <form method="post" action="/readiness/check" class="inline ready-again">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="secondary small" title="{{ t('ready.recheck_help') }}">{{ icon('restart') }} {{ t('ready.recheck') }}</button>
+    </form>
+  </div>
+  {% if ready.level != 'ok' %}
+  <ul class="ready-list">
+    {% for i in ready['items'] if i.level != 'ok' %}
+    <li class="lvl-{{ i.level }}" data-check="{{ i.key }}">
+      <span class="dot {{ 'warn' if i.level == 'warn' else 'danger' }}"></span>
+      <div><strong>{{ t('ready.' ~ i.key) }}</strong><small>{{ t('ready.' ~ i.key ~ '_' ~ i.state, **i.args) }}</small></div>
+      {% if i.url not in ('/admin/instance', '/admin/backup') or user.role == 'owner' %}
+      <a class="ready-fix" href="{{ i.url }}">{{ t('ready.fix') }} {{ icon('next') }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <ul class="ready-chips">
+    {% for i in ready['items'] if i.level == 'ok' %}<li data-check="{{ i.key }}" title="{{ t('ready.' ~ i.key ~ '_' ~ i.state, **i.args) }}">{{ icon('check') }} {{ t('ready.' ~ i.key) }}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <div class="grid">
   <a class="card stat accent" href="/devices">
     <span class="label">{{ icon('tablet') }} {{ t('nav.devices') }}</span>

@@ -48,6 +48,12 @@ while it is online. Nothing needs to be opened on the tablet's network.
 The **Overview** shows a *First steps* list until everything is done: each step takes you
 where it is done. Close it with ✕ when you no longer need it.
 
+The **Instance ready?** card on the Overview checks what tablets depend on: the public URL
+(HTTPS with a valid certificate, answering as Citadel: probed every 10 minutes, or with
+*Check again*), an OS release and its base archive, LVS Sentinel in the catalogue, wallpapers,
+backups, disk space and background jobs. Each problem says what is wrong and links to where it
+is fixed; when everything passes it shrinks to one line.
+
 ## 3. Preparing images
 
 1. **LvOS release.** Copy the release folder (partition images and `release.json`) into

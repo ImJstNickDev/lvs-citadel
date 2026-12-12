@@ -48,6 +48,12 @@ finché è online. Sulla rete del tablet non va aperto nulla.
 La **Panoramica** mostra i *Primi passi* finché non sono tutti fatti: ogni passo porta dove si
 fa. Chiudili con ✕ quando non servono più.
 
+La scheda **Istanza pronta?** nella Panoramica controlla ciò da cui dipendono i tablet:
+l'indirizzo pubblico (HTTPS con un certificato valido e una risposta da Citadel, controllato ogni
+10 minuti o con *Ricontrolla*), una release del sistema con il suo archivio base, LVS Sentinel
+nel catalogo, gli sfondi, i backup, lo spazio su disco e i lavori in background. Ogni problema
+dice cosa non va e porta dove si risolve; quando è tutto a posto si riduce a una riga.
+
 ## 3. Preparare le immagini
 
 1. **Release di LvOS.** Copia la cartella della release (immagini delle partizioni e
