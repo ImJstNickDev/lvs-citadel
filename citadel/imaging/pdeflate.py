@@ -65,7 +65,8 @@ DICT = 32 * 1024
 
 
 def workers() -> int:
-    return max(1, min(os.cpu_count() or 1, 8))
+    # measured on 24 cores, base archive: 4 threads 4.2 s, 8 3.4 s, 16 3.1 s, 24 3.2 s
+    return max(1, min(os.cpu_count() or 1, 16))
 
 
 def _piece(level: int, data: bytes, zdict: bytes) -> bytes:
