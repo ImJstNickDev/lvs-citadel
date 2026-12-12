@@ -53,7 +53,12 @@
           {% else %}<span class="warn-text small">{{ t('image.install_no_base', release=ins.device.row.release) }} <a href="/images">{{ t('nav.images') }} →</a></span>{% endif %}
           <a class="button secondary small" href="/builds/{{ ins.device.row.id }}/download">{{ icon('download') }} <span class="mono">{{ ins.device.name }}</span> · {{ ins.device.row.bytes | size }}</a>
         </div>
-        <span class="muted small">{{ t('image.install_same_folder') }}</span></div></li>
+        <span class="muted small">{{ t('image.install_same_folder') }}</span>
+        <div class="install-alt">
+          <p class="small"><strong>{{ t('image.install_login') }}</strong> <span class="muted">{{ t('image.install_login_help') }}</span></p>
+          <div class="copyable"><pre class="cmd scroll" id="install-login">{{ ins.cmd_login }}</pre>
+            <button type="button" class="secondary small" data-copy="#install-login">{{ icon('file') }} <span class="when-idle">{{ t('viewer.copy') }}</span><span class="when-done">{{ t('viewer.copied') }}</span></button></div>
+        </div></div></li>
       <li><span class="step-k">3</span><div><strong>{{ t('image.install_run') }}</strong>
         <p class="muted small">{{ t('image.install_update_help') }}</p>
         <div class="copyable"><pre class="cmd scroll" id="install-update">{{ ins.cmd_update }}</pre>

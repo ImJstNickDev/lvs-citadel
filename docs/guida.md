@@ -114,6 +114,16 @@ tablet, il codice di attivazione della licenza (foglio stampato o pagina della l
    ritagliare. *Licenze → Stampa i codici* fa lo stesso con tutti i codici non ancora usati.
 2. **Fastboot.** Tablet spento; tieni **Volume giù + Accensione**, lascia Accensione al logo
    Lenovo e tieni Volume giù finché compare la schermata fastboot. Collega il cavo.
+   **Gli archivi.** Il modo più semplice: entra in Citadel dal PC con un codice, e l'installer
+   scarica da solo le immagini giuste (solo la prima volta, poi le tiene in cache):
+   ```
+   lvs-installer login citadel.esempio.it     # mostra un codice: aprire citadel.esempio.it/connect e scriverlo
+   lvs-installer flash --license 0001 --mode new
+   ```
+   L'accesso dell'installer può solo scaricare immagini, dura 30 giorni e si chiude da *Il tuo
+   account → Installer collegati*. In alternativa scarica a mano l'archivio base (*Immagini*) e
+   l'immagine del tablet (pagina della licenza) in una cartella e lancia l'installer da lì:
+   li trova da solo, senza nomi di file.
 3. **Controlla** gli archivi senza scrivere nulla (il riquadro nella pagina della licenza ha
    questi comandi pronti da copiare). Mostra anche l'indirizzo di Citadel che userà il tablet:
    ```

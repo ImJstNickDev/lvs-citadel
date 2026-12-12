@@ -114,6 +114,17 @@ tablet's image, and the license's activation code (printed sheet or the license 
    used yet.
 2. **Fastboot.** Tablet off; hold **Volume down + Power**, release Power at the Lenovo logo,
    keep Volume down until the fastboot screen appears. Connect the cable.
+   **The archives.** The simplest way: sign in to Citadel from the PC with a code, and the
+   installer downloads the right images by itself (only the first time, then they stay in a
+   cache):
+   ```
+   lvs-installer login citadel.example.org    # shows a code: open citadel.example.org/connect and type it
+   lvs-installer flash --license 0001 --mode new
+   ```
+   The installer's sign-in can only download images, lasts 30 days and is ended from *Your
+   account → Connected installers*. Otherwise download the base archive (*Images*) and the
+   tablet's image (license page) into a folder and run the installer there: it finds them
+   with no file names.
 3. **Check** the archives without writing anything (the box on the license page has these
    commands ready to copy). It also shows the Citadel URL the tablet will use:
    ```

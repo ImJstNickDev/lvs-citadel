@@ -419,7 +419,9 @@ def _install(request: Request, builds: list) -> dict | None:
         licenses.citadel_url(_cfg(request), deps.conn(request)))
     return {"device": ready, "base": base, "installers": tools, "stuck": stuck,
             "cmd_update": "\n".join(prep + [f"{run} check {args}", f"{run} flash {args}"]),
-            "cmd_new": "\n".join(prep + [f"{run} flash {args} --mode new"])}
+            "cmd_new": "\n".join(prep + [f"{run} flash {args} --mode new"]),
+            "cmd_login": "\n".join(prep + [f"{run} login {deps.public_origin(request)}",
+                                            f"{run} flash --license {ready['row']['license']:04d}"])}
 
 
 @router.post("/licenses/{number}/builds")

@@ -12,6 +12,31 @@ lvs-installer flash  --base base-2026.12.1.lvsimg --device 0001-1.lvsimg --mode 
 lvs-installer verify --device 0001-1.lvsimg                                         # after boot, USB debugging on
 ```
 
+### Without file names
+
+Run in a folder that holds the archives (or with them next to the program), the installer
+finds them by itself: `lvs-installer check`, `lvs-installer flash --mode new`. With images of
+several licenses in the folder, pick one with `--license 0001`.
+
+It can also fetch them from Citadel. Sign in once with a code, like a TV app:
+
+```
+lvs-installer login citadel.example.org   # shows a code: open citadel.example.org/connect and type it
+lvs-installer images                      # the newest image of every license
+lvs-installer flash --license 0001 --mode new
+```
+
+`--license` uses the license's newest image on Citadel: if it is not in the folder or in the
+cache it is downloaded (with the base archive of its release) into the user's cache folder
+(`~/.cache/lvs-installer/<citadel>/` on Linux, `%LocalAppData%\lvs-installer\` on Windows,
+`~/Library/Caches/lvs-installer/` on macOS), resuming an interrupted download and checking the
+SHA-256 Citadel gives. `lvs-installer download --license 0001 [--dir D]` only downloads.
+
+The sign-in is allowed on Citadel by a signed-in user, who sees which computer is asking. It
+can only list and download images, lasts 30 days, and is listed under *Your account →
+Connected installers*, where it can be ended; `lvs-installer logout` ends it from the PC. It
+is kept in the user's config folder (`citadel.json`, readable by the user only).
+
 What `flash` does:
 1. checks both manifests' signatures, that they come from the same Citadel instance and that
    the device image was built on this base;

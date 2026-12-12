@@ -1,9 +1,13 @@
 // lvs-installer flashes an LVS OS image (.lvsimg archives from LVS Citadel) onto a tablet.
 //
-//	lvs-installer check  --base base-R.lvsimg [--device NNNN-B.lvsimg]
-//	lvs-installer flash  --base base-R.lvsimg [--device NNNN-B.lvsimg] [--mode update|new]
-//	lvs-installer verify --device NNNN-B.lvsimg
+//	lvs-installer login CITADEL          (then: images, download --license N, logout)
+//	lvs-installer check  [--license N | --base base-R.lvsimg [--device NNNN-B.lvsimg]]
+//	lvs-installer flash  [--license N | --base … --device …] [--mode update|new]
+//	lvs-installer verify [--license N | --device NNNN-B.lvsimg]
 //	lvs-installer adb-tunnel --citadel URL --token T
+//
+// Without paths the images are looked for in the current folder, next to the program and in
+// the download cache.
 package main
 
 import (
@@ -35,6 +39,14 @@ func main() {
 		err = cmdVerify(os.Args[2:])
 	case "adb-tunnel":
 		err = cmdTunnel(os.Args[2:])
+	case "login":
+		err = cmdLogin(os.Args[2:])
+	case "logout":
+		err = cmdLogout(os.Args[2:])
+	case "images":
+		err = cmdImages(os.Args[2:])
+	case "download":
+		err = cmdDownload(os.Args[2:])
 	case "version", "--version":
 		fmt.Println("lvs-installer", version)
 	default:
@@ -50,16 +62,27 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `lvs-installer `+version+` — flash LVS OS images from LVS Citadel
 
-  lvs-installer check  --base BASE.lvsimg [--device DEVICE.lvsimg]
+  lvs-installer login CITADEL-ADDRESS
+      sign in with a code: open CITADEL-ADDRESS/connect, enter the code shown here.
+      The sign-in can only list and download images; it lasts 30 days.
+  lvs-installer images                  the images on Citadel, one per license
+  lvs-installer download --license N    download a license's image and base archive (cached)
+  lvs-installer logout
+
+  Images: without --base/--device the installer uses the .lvsimg files in the current
+  folder, next to the program and in the download cache; --license N picks one license
+  (and, when signed in, downloads its newest image if it is not here yet).
+
+  lvs-installer check  [--license N | --base BASE.lvsimg [--device DEVICE.lvsimg]]
       verify the archives (signature, pairing, every file's SHA-256); touches no device
 
-  lvs-installer flash  --base BASE.lvsimg [--device DEVICE.lvsimg] [--mode update|new]
+  lvs-installer flash  [--license N | --base BASE.lvsimg [--device DEVICE.lvsimg]] [--mode update|new]
       tablet in fastboot mode, bootloader unlocked. Flashes every partition of the base
       archive, then the device delta onto system.
       --mode update  (default) keeps the tablet's data and apps
       --mode new     also ERASES all data (userdata, cache, metadata): first install
 
-  lvs-installer verify --device DEVICE.lvsimg
+  lvs-installer verify [--license N | --device DEVICE.lvsimg]
       after boot, with USB debugging on: compares the system partition with the image
 
   lvs-installer adb-tunnel --citadel https://… --token lvt_… [--listen 127.0.0.1:15555]
@@ -75,8 +98,8 @@ Flash only:     --skip p1,p2, --workdir DIR (unpacked images, ~5 GB; default: ne
 }
 
 type common struct {
-	base, device, serial, fastboot, adb, mode, skip, workdir string
-	yes, allowLocal                                          bool
+	base, device, license, serial, fastboot, adb, mode, skip, workdir string
+	yes, allowLocal                                                   bool
 }
 
 func parse(name string, args []string) (*common, error) {
@@ -84,6 +107,7 @@ func parse(name string, args []string) (*common, error) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.StringVar(&c.base, "base", "", "base .lvsimg archive")
 	fs.StringVar(&c.device, "device", "", "device .lvsimg archive")
+	fs.StringVar(&c.license, "license", "", "license number: pick (or download) its image")
 	fs.StringVar(&c.serial, "serial", "", "device serial (when several are connected)")
 	fs.StringVar(&c.fastboot, "fastboot", "", "path to fastboot")
 	fs.StringVar(&c.adb, "adb", "", "path to adb")
@@ -103,7 +127,9 @@ func parse(name string, args []string) (*common, error) {
 
 func openPair(c *common) (*Archive, *Archive, error) {
 	if c.base == "" {
-		return nil, nil, errors.New("--base is required")
+		if err := pickImages(c, true); err != nil {
+			return nil, nil, err
+		}
 	}
 	base, err := OpenArchive(c.base)
 	if err != nil {
@@ -363,7 +389,9 @@ func cmdVerify(args []string) error {
 		return err
 	}
 	if c.device == "" {
-		return errors.New("--device is required")
+		if err := pickImages(c, false); err != nil {
+			return err
+		}
 	}
 	dev, err := OpenArchive(c.device)
 	if err != nil {

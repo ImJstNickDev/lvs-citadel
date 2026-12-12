@@ -709,6 +709,8 @@
  "image.help": "Builds this tablet's system image: LVS Sentinel, the signed license, the device profile, the chosen apps and the device-ID wallpapers. Flash it with lvs-installer together with the release's base archive.",
  "image.install_archives": "Download the two archives",
  "image.install_get": "Download lvs-installer",
+ "image.install_login": "Or let the installer download them:",
+ "image.install_login_help": "it shows a code to type at /connect on this Citadel, then fetches this license's newest image (and keeps it for next time).",
  "image.install_new_help": "First install: erases everything on the tablet (it asks you to type ERASE and the serial number).",
  "image.install_no_base": "The base archive of {release} is not built yet:",
  "image.install_other": "Other systems:",
