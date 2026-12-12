@@ -253,6 +253,27 @@ MIGRATIONS = [
         error TEXT
     );
     """,
+    # 16: lvs-installer signed in with a code typed at /connect; download-only tokens (hash only)
+    """
+    CREATE TABLE installer_links (
+        id INTEGER PRIMARY KEY,
+        user_code TEXT NOT NULL UNIQUE,
+        device_hash TEXT NOT NULL UNIQUE,
+        token_hash TEXT UNIQUE,
+        client TEXT NOT NULL DEFAULT '',
+        ip TEXT,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        state TEXT NOT NULL DEFAULT 'pending'
+            CHECK (state IN ('pending', 'approved', 'denied', 'active', 'revoked')),
+        created_at INTEGER NOT NULL,
+        code_expires INTEGER NOT NULL,
+        approved_at INTEGER,
+        token_expires INTEGER,
+        last_used INTEGER,
+        last_ip TEXT
+    );
+    CREATE INDEX installer_links_user ON installer_links (user_id, state);
+    """,
 ]
 
 

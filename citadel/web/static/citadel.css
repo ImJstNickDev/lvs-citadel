@@ -1768,3 +1768,18 @@ label.be-drop { display: flex; flex-direction: column; align-items: center; gap:
 .sent-list { list-style: none; margin: .4rem 0 0; padding: 0; }
 .sent-list li { display: flex; gap: .7rem; align-items: center; padding: .4rem 0; border-top: 1px solid var(--line); font-size: .88rem; flex-wrap: wrap; }
 .sent-list .dot.bad { background: var(--red-2); }
+
+/* /connect: an installer signs in with a code */
+.connect-card, body.with-nav main > .connect-card { text-align: center; display: grid; gap: .9rem; justify-items: center; max-width: 32rem; margin: 3rem auto; box-sizing: border-box; }
+.connect-card > * { max-width: 100%; }
+.connect-card form, .connect-card .kv, .connect-card .note { width: 100%; text-align: left; }
+.connect-ico { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--red-soft);
+  border: 1px solid var(--red-line); color: var(--red-2); animation: connect-pop .35s cubic-bezier(.2, .9, .3, 1.3); }
+.connect-ico .i { width: 28px; height: 28px; }
+.connect-ico.done { color: var(--ok); background: var(--ok-soft); border-color: var(--ok-line); }
+.connect-ico.refused { color: var(--faint); }
+.connect-code { font-size: 1.6rem; letter-spacing: .18em; text-align: center; text-transform: uppercase; }
+.connect-who { padding: .8rem 1rem; background: var(--surface-2); border-radius: var(--radius-s); border: 1px solid var(--line); }
+.connect-actions { display: flex; gap: .6rem; justify-content: flex-end; }
+@keyframes connect-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .connect-ico { animation: none; } }

@@ -5,7 +5,7 @@ import segno
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from citadel import db
+from citadel import db, installer_links
 from citadel.i18n import LANGS
 from citadel.security import (MIN_PASSWORD, hash_password, new_totp_secret, totp_uri, verify_password,
                               verify_totp)
@@ -24,7 +24,8 @@ def _page(request: Request, status: int = 200, **ctx):
         uri = totp_uri(u["totp_secret"], u["username"], db.get_setting(c, "instance_name") or "LVS Citadel")
         totp_qr = segno.make(uri, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
     return deps.render(request, "account/account.html", status=status, passkeys=keys, totp_qr=totp_qr,
-                       sessions=sessions_of(c, u["id"], u["sid"]), **ctx)
+                       sessions=sessions_of(c, u["id"], u["sid"]),
+                       installers=installer_links.of_user(c, u["id"]), **ctx)
 
 
 _BROWSERS = (("Edg/", "Edge"), ("OPR/", "Opera"), ("SamsungBrowser/", "Samsung Internet"), ("Firefox/", "Firefox"),

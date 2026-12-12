@@ -121,5 +121,27 @@
     {% endfor %}
   </ul>
 </section>
+<section class="card" id="installers">
+  <h2>{{ icon('download') }} {{ t('connect.installers') }}</h2>
+  <p class="muted small">{{ t('connect.installers_help') }}</p>
+  {% if installers %}
+  <ul class="session-list">
+    {% for l in installers %}
+    <li>
+      <span class="session-ico">{{ icon('monitor') }}</span>
+      <span class="session-what">
+        <strong>{{ l.client }}</strong>
+        <span class="muted small">{% if l.last_ip or l.ip %}{{ l.last_ip or l.ip }} · {% endif %}{{ t('connect.linked_at', at=l.approved_at | ts) }} · {{ t('connect.expires', at=l.token_expires | ts) }}</span>
+      </span>
+      <span class="session-seen small faint">{{ l.last_used | ago(t) if l.last_used else t('connect.never_used') }}</span>
+      <form method="post" action="/account/installers/{{ l.id }}/revoke" class="inline" data-confirm="{{ t('connect.revoke_q') }}" data-confirm-ok="{{ t('connect.revoke') }}" data-danger>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="ghost small">{{ icon('logout') }} {{ t('connect.revoke') }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="faint small">{{ t('connect.installers_none') }}</p>{% endif %}
+</section>
 {% endblock %}
 {% block scripts %}<script src="/static/passkeys.js?v={{ asset_v }}"></script>{% endblock %}

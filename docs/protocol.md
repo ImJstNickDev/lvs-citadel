@@ -381,3 +381,31 @@ release with open USB debugging) are there since Citadel 0.5. Citadel does not b
 lvs-installer does not flash without `--allow-local-url`, a closed image whose URL is on
 `localhost`: such a tablet could never activate.
 
+
+## lvs-installer sign-in (`/api/installer`, Citadel 0.5)
+
+Not part of the device protocol: the installer on a PC signs in with a code, the way TV apps
+do, and gets a token that can only list and download images.
+
+1. `POST /api/installer/link` `{"client": "lvs-installer 0.5.0 (linux/amd64, host)"}` →
+   `{"user_code": "ABCD-EFGH", "device_code", "verification_uri": "<public URL>/connect",
+   "verification_uri_complete", "expires_in": 600, "interval": 3}`. At most 5 open codes per
+   address (`429 too_many`).
+2. The installer shows the code and the URL. A signed-in user (Owner or Admin) opens
+   `/connect`, types the code, sees the client and its address, and allows or refuses.
+3. The installer polls `POST /api/installer/token` `{"device_code"}` every `interval` seconds:
+   `428 pending`, `400 denied` / `400 expired`, or once `200 {"token": "lvi_…", "expires_at",
+   "user", "instance"}`. The token is handed out a single time.
+
+With `Authorization: Bearer lvi_…`:
+
+| Call | Answer |
+|---|---|
+| `GET /api/installer/me` | `{"user", "instance", "expires_at"}` |
+| `GET /api/installer/images` | `{"licenses": [{"license": "0001", "label", "revoked", "image": {"id", "release", "bytes", "sha256", "file", "finished_at"}, "base": {…} or null}], "bases": [{…}]}`: each license's newest finished image with the base archive of its release |
+| `GET /api/installer/builds/{id}` | the archive; `Range` supported to resume |
+| `POST /api/installer/logout` | ends the token |
+
+Tokens last 30 days, stop with their user (disabled or deleted) and are listed under *Your
+account → Connected installers*, where they can be ended. Only hashes of device codes and
+tokens are stored. `401 unauthorized` for a missing, ended or expired token.

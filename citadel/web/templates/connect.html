@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('connect.title') }}{% endblock %}
+{% block content %}
+<section class="card connect-card">
+  <div class="connect-ico {{ step }}">{{ icon('check' if step == 'done' else 'x' if step == 'refused' else 'download') }}</div>
+  {% if step == 'code' %}
+  <h1>{{ t('connect.title') }}</h1>
+  <p class="muted">{{ t('connect.help') }}</p>
+  {% include "_messages.html" %}
+  <form method="post" action="/connect" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>{{ t('connect.code') }}
+      <input name="code" value="{{ code }}" required autocomplete="off" autocapitalize="characters" spellcheck="false"
+             placeholder="XXXX-XXXX" maxlength="12" class="mono connect-code" autofocus>
+    </label>
+    <button type="submit" class="primary">{{ t('common.continue') }}</button>
+  </form>
+  {% elif step == 'confirm' %}
+  <h1>{{ t('connect.confirm_title') }}</h1>
+  <p class="muted">{{ t('connect.confirm_help', user=user.username) }}</p>
+  <dl class="kv connect-who">
+    <dt>{{ t('connect.client') }}</dt><dd>{{ link.client }}</dd>
+    <dt>{{ t('connect.from') }}</dt><dd class="mono">{{ link.ip or '—' }}</dd>
+    <dt>{{ t('connect.code') }}</dt><dd class="mono">{{ link.user_code }}</dd>
+  </dl>
+  <div class="note">{{ icon('shield') }}<p>{{ t('connect.scope', days=token_days) }}</p></div>
+  <form method="post" action="/connect/confirm" class="connect-actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="code" value="{{ link.user_code }}">
+    <button type="submit" name="decision" value="deny" class="secondary">{{ t('connect.deny') }}</button>
+    <button type="submit" name="decision" value="allow" class="primary">{{ icon('check') }} {{ t('connect.allow') }}</button>
+  </form>
+  {% elif step == 'done' %}
+  <h1>{{ t('connect.done_title') }}</h1>
+  <p class="muted">{{ t('connect.done_help') }}</p>
+  <p><a href="/account#installers">{{ t('connect.manage') }}</a></p>
+  {% else %}
+  <h1>{{ t('connect.refused_title') }}</h1>
+  <p class="muted">{{ t('connect.refused_help') }}</p>
+  {% endif %}
+</section>
+{% endblock %}
