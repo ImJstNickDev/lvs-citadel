@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -184,10 +183,6 @@ func systemLang() string {
 	return ""
 }
 
-func hostOf(u string) string {
-	return strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
-}
-
 // sessionTime is when the sign-in was saved (citadel.json's time), 0 when unknown.
 func sessionTime() int64 {
 	if p, err := configFile(); err == nil {
@@ -228,23 +223,7 @@ func (a *App) OpenFolder(dir string) error {
 // --- Citadel -----------------------------------------------------------------------------
 
 // CheckCitadel normalizes an address and checks that a Citadel answers there.
-func (a *App) CheckCitadel(addr string) (map[string]any, error) {
-	base, err := citadelBase(addr)
-	if err != nil {
-		return nil, err
-	}
-	start := time.Now()
-	c := &http.Client{Timeout: 6 * time.Second}
-	resp, err := c.Get(base + "/api/installer/me")
-	if err != nil {
-		return nil, fmt.Errorf("cannot reach %s", hostOf(base))
-	}
-	resp.Body.Close()
-	if resp.StatusCode == 404 {
-		return nil, fmt.Errorf("%s does not offer installer sign-in: it needs LVS Citadel 0.5 or later", hostOf(base))
-	}
-	return map[string]any{"url": base, "host": hostOf(base), "ms": time.Since(start).Milliseconds()}, nil
-}
+func (a *App) CheckCitadel(addr string) (map[string]any, error) { return checkCitadel(addr) }
 
 // SignIn starts a sign-in; the result arrives as the "signin" event.
 func (a *App) SignIn(addr string) (*link, error) {
@@ -552,20 +531,7 @@ func (a *App) Activation(license string, renew bool) (*activation, error) {
 
 // --- settings ----------------------------------------------------------------------------
 
-type cacheInfo struct {
-	Entries []cacheEntry `json:"entries"`
-	Workdir string       `json:"workdir"`
-	Free    int64        `json:"free"`
-	Need    int64        `json:"need"`
-	Home    string       `json:"home"`
-}
-
-func (a *App) Cache() cacheInfo {
-	out := cacheInfo{Entries: listCache(), Workdir: workFolder(""), Need: 5 << 30}
-	out.Free, _ = freeSpace(out.Workdir)
-	out.Home, _ = os.UserHomeDir()
-	return out
-}
+func (a *App) Cache() cacheInfo { return cacheStatus() }
 
 func (a *App) RemoveCache(paths []string) (int64, error) { return removeCached(paths) }
 
@@ -577,100 +543,18 @@ func (a *App) ChooseFastboot() (string, error) {
 	return wr.OpenFileDialog(a.ctx, wr.OpenDialogOptions{Title: "fastboot"})
 }
 
-type fastbootInfo struct {
-	Path       string `json:"path"`
-	Version    string `json:"version"`
-	Source     string `json:"source"` // "chosen", "downloaded", "beside", "path", ""
-	Downloaded string `json:"downloaded"`
-	Error      string `json:"error"`
-	Available  bool   `json:"available"` // Google has platform-tools for this system
-}
-
-func (a *App) FastbootInfo() fastbootInfo {
-	info := fastbootInfo{Downloaded: downloadedTool("fastboot"), Available: ptPlatform() != ""}
-	p, err := findTool("fastboot", a.c.fastboot)
-	if err != nil {
-		info.Error = err.Error()
-		return info
-	}
-	info.Path = p
-	switch {
-	case p == loadPrefs().Fastboot || p == a.c.fastboot:
-		info.Source = "chosen"
-	case p == info.Downloaded:
-		info.Source = "downloaded"
-	case strings.HasPrefix(p, filepath.Dir(selfPath())):
-		info.Source = "beside"
-	default:
-		info.Source = "path"
-	}
-	out, err := exec.Command(p, "--version").CombinedOutput()
-	if err != nil {
-		info.Error = strings.TrimSpace(string(out))
-		if info.Error == "" {
-			info.Error = err.Error()
-		}
-		return info
-	}
-	first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	info.Version = strings.TrimSpace(strings.TrimPrefix(first, "fastboot version"))
-	return info
-}
-
-func selfPath() string {
-	p, _ := os.Executable()
-	return p
-}
+func (a *App) FastbootInfo() fastbootInfo { return fastbootStatus(a.c.fastboot) }
 
 func (a *App) DownloadPlatformTools() (string, error) {
 	return installPlatformTools(a.ctx, &guiReporter{ctx: a.ctx})
 }
 
-type diagRow struct {
-	ID     string `json:"id"`
-	State  string `json:"state"` // "ok", "warn", "fail"
-	Detail string `json:"detail"`
-}
-
 // Diagnostics checks what writing a tablet needs on this computer.
-func (a *App) Diagnostics() []diagRow {
-	var out []diagRow
-	fi := a.FastbootInfo()
-	switch {
-	case fi.Path == "":
-		out = append(out, diagRow{"fastboot", "fail", fi.Error})
-	case fi.Error != "":
-		out = append(out, diagRow{"fastboot", "fail", fi.Path + ": " + fi.Error})
-	default:
-		out = append(out, diagRow{"fastboot", "ok", fi.Source + "|" + fi.Version + "|" + fi.Path})
-	}
-	if fi.Path != "" {
-		serials, denied, err := Fastboot{Bin: fi.Path}.DevicesDenied()
-		switch {
-		case err != nil:
-			out = append(out, diagRow{"usb", "fail", err.Error()})
-		case denied > 0:
-			out = append(out, diagRow{"usb", "fail", "denied"})
-		case runtime.GOOS == "linux" && len(serials) == 0:
-			out = append(out, diagRow{"usb", "warn", "unknown"})
-		default:
-			out = append(out, diagRow{"usb", "ok", ""})
-		}
-		out = append(out, diagRow{"tablet", map[bool]string{true: "ok", false: "warn"}[len(serials) > 0],
-			strings.Join(serials, ", ")})
-	}
-	ci := a.Cache()
-	out = append(out, diagRow{"space", map[bool]string{true: "ok", false: "fail"}[ci.Free >= ci.Need],
-		fmt.Sprintf("%d|%s", ci.Free, ci.Workdir)})
-	if s := loadSession(); s != nil {
-		if r, err := a.CheckCitadel(s.URL); err != nil {
-			out = append(out, diagRow{"citadel", "fail", err.Error()})
-		} else {
-			out = append(out, diagRow{"citadel", "ok", fmt.Sprintf("%s|%v", r["host"], r["ms"])})
-		}
-	}
-	return out
-}
+func (a *App) Diagnostics() []diagRow { return diagnostics(a.c.fastboot) }
+
+// InstallUdevRule asks for the administrator password (polkit) and installs the udev rule
+// that lets this user reach the tablet in fastboot mode (Linux).
+func (a *App) InstallUdevRule() error { return installUdevRuleAsAdmin() }
 
 func (a *App) History() []*installRecord { return listHistory() }
 

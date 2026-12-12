@@ -15,10 +15,45 @@ lvs-installer flash  --base base-2026.12.1.lvsimg --device 0001-1.lvsimg --mode 
 lvs-installer verify --device 0001-1.lvsimg                                         # after boot, USB debugging on
 ```
 
+### Graphical
+
+`lvs-installer` with no command opens the graphical installer: sign in to Citadel or pick an
+`.lvsimg` (also by dragging it onto the window), keep or erase the tablet's data, connect the
+tablet, write it, and at the end the activation QR. *Settings* has the Citadel account, the
+cache, diagnostics, the fastboot program (download Google's platform-tools with one click),
+the history of installs with fastboot's output, and the language (Italian, English).
+
+Release files:
+
+| File | |
+|---|---|
+| `lvs-installer-windows-amd64.exe` | Windows 10/11 (WebView2, already there on current Windows) |
+| `lvs-installer-darwin-arm64`, `-darwin-amd64` | macOS (Apple silicon, Intel) |
+| `lvs-installer-linux-amd64`, `-linux-arm64` | Linux desktop: needs WebKitGTK 4.1 (`libwebkit2gtk-4.1`) |
+| `lvs-installer-linux-amd64-cli`, `-linux-arm64-cli` | Linux without a desktop or WebKitGTK: same commands and TUI, no window |
+
+The binaries are not signed: the first time, Windows SmartScreen asks *More info → Run
+anyway*, macOS wants a right click → *Open* (or `xattr -d com.apple.quarantine` on the file).
+Without a display, or as root, the graphical build starts the terminal installer instead.
+The Windows build is a windowed program; started from cmd or PowerShell it prints to that
+console, but the prompt comes back at once (use `start /wait lvs-installer ...` to wait).
+
+### Checking the computer
+
+```
+lvs-installer doctor                      # fastboot, USB permissions, tablet, free space, Citadel
+sudo lvs-installer doctor --install-udev  # Linux: tablets in fastboot mode usable without sudo
+```
+
+The udev rule (`/etc/udev/rules.d/51-lvs-installer.rules`) gives the logged-in user any USB
+device in fastboot mode; recent systemd (258+) and the android-udev package already do. In the
+graphical installer it is the *Install the rule* button in *Settings › Diagnostics*, which asks
+for the administrator password.
+
 ### Interactive
 
-`lvs-installer` with no command (or `--tui`) starts the interactive installer in the
-terminal: it lists the images found here and, after signing in, the ones on Citadel; asks
+`lvs-installer --tui` starts the interactive installer in the terminal (it is also what no
+command starts without a display): it lists the images found here and, after signing in, the ones on Citadel; asks
 whether to keep the tablet's data; waits for the tablet in fastboot mode and checks it; asks
 to type `ERASE` before a new install; then shows each step with its progress and fastboot's
 output. Options such as `--fastboot`, `--serial`, `--workdir` work there too. The sign-in

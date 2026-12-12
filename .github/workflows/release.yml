@@ -51,7 +51,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: lvs-installer
+          pattern: lvs-installer-*
+          merge-multiple: true
           path: dist
       - run: cd dist && sha256sum lvs-installer-* > SHA256SUMS
       - uses: softprops/action-gh-release@v3

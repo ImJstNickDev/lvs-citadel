@@ -112,6 +112,14 @@ tablet, il codice di attivazione della licenza (foglio stampato o pagina della l
    100): Citadel usa i primi numeri liberi da quello indicato e `{n}` nel nome diventa 1, 2,
    3… ("Aula {n}"); poi *Stampa i loro QR* apre un foglio con sei codici per pagina A4, da
    ritagliare. *Licenze → Stampa i codici* fa lo stesso con tutti i codici non ancora usati.
+Il modo più semplice è l'**installer grafico**: aprilo con un doppio clic, scegli *Accedi a
+Citadel* (o un file `.lvsimg` già scaricato, anche trascinandolo nella finestra) e segui i
+passi; alla fine mostra il QR di attivazione. Su Windows e macOS il primo avvio chiede
+conferma perché il programma non è firmato (Windows: *Ulteriori informazioni → Esegui
+comunque*; macOS: clic destro → *Apri*). Su Linux serve WebKitGTK 4.1; senza, usa il file
+`-cli`, che ha gli stessi comandi qui sotto. Se il tablet non viene trovato apri *Impostazioni
+› Diagnostica* (o `lvs-installer doctor`). Gli stessi passi da riga di comando:
+
 2. **Fastboot.** Tablet spento; tieni **Volume giù + Accensione**, lascia Accensione al logo
    Lenovo e tieni Volume giù finché compare la schermata fastboot. Collega il cavo.
    **Gli archivi.** Il modo più semplice: entra in Citadel dal PC con un codice, e l'installer
@@ -311,7 +319,7 @@ messaggi compaiono nel passo della licenza se l'attivazione non riesce.
 
 | Cosa vedi | Cosa fare |
 |---|---|
-| *found 0 devices* / *not in fastboot mode* | Porta il tablet in fastboot come al §4 e ricollega il cavo (meglio una porta USB diretta, non un hub). Su Linux, se `fastboot devices` funziona solo con `sudo`, manca la regola udev per il tuo utente; su Windows serve il driver USB di Google. |
+| *found 0 devices* / *not in fastboot mode* | Porta il tablet in fastboot come al §4 e ricollega il cavo (meglio una porta USB diretta, non un hub). Su Linux, se `fastboot devices` funziona solo con `sudo`, manca la regola udev per il tuo utente: *Impostazioni › Diagnostica → Installa la regola*, o `sudo lvs-installer doctor --install-udev`; su Windows serve il driver USB di Google. |
 | *found 2 devices* | Collega un tablet alla volta, oppure usa `--serial`. |
 | *the image is for …* | L'immagine è per un altro modello di tablet. |
 | *about 5 GB free needed* | Le immagini si scompattano in una cartella temporanea: libera spazio o usa `--workdir`. |

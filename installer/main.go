@@ -62,6 +62,8 @@ func main() {
 		err = cmdDownload(os.Args[2:])
 	case "platform-tools":
 		err = cmdPlatformTools(os.Args[2:])
+	case "doctor":
+		err = cmdDoctor(os.Args[2:])
 	case "version", "--version":
 		fmt.Println("lvs-installer", version)
 	case "help", "--help", "-h":
@@ -131,6 +133,10 @@ func usage() {
   lvs-installer --tui    the interactive installer in the terminal: choose the image,
       sign in and download, the mode, wait for the tablet, write it
 
+  lvs-installer doctor [--fastboot PATH]
+      check fastboot, USB permissions, the tablet, free space and Citadel
+  sudo lvs-installer doctor --install-udev
+      Linux: let your user reach tablets in fastboot mode without sudo
   lvs-installer platform-tools
       download Google's Android platform-tools `+ptVersion+` (fastboot, adb) into the installer's data
       folder; used when no fastboot is next to the program

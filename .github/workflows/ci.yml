@@ -55,18 +55,64 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: installer/go.mod
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
+      - run: go vet -tags gui,desktop,production,webkit2_41 ./...
+      - run: GOOS=windows go vet -tags gui,desktop,production ./...
       - run: go test ./...
-      - name: Build for Linux, Windows and macOS
+      - name: Command-line builds (no GUI, static)
         run: |
-          for t in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; do
-            os=${t%/*} arch=${t#*/} ext=; [ "$os" = windows ] && ext=.exe
-            GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "dist/lvs-installer-$os-$arch$ext" .
+          for t in linux/amd64 linux/arm64; do
+            os=${t%/*} arch=${t#*/}
+            GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "dist/lvs-installer-$os-$arch-cli" .
           done
       - uses: actions/upload-artifact@v7
         with:
-          name: lvs-installer
+          name: lvs-installer-cli
+          path: installer/dist/
+
+  # The graphical installer needs cgo and each system's web view: built on its own runner.
+  installer-gui:
+    name: installer GUI (${{ matrix.name }})
+    needs: installer
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-amd64, runner: ubuntu-24.04, goos: linux, goarch: amd64, tags: "gui,desktop,production,webkit2_41" }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm, goos: linux, goarch: arm64, tags: "gui,desktop,production,webkit2_41" }
+          - { name: windows-amd64, runner: windows-latest, goos: windows, goarch: amd64, tags: "gui,desktop,production", ext: .exe, ldflags: "-H windowsgui" }
+          - { name: darwin-arm64, runner: macos-latest, goos: darwin, goarch: arm64, tags: "gui,desktop,production" }
+          - { name: darwin-amd64, runner: macos-latest, goos: darwin, goarch: amd64, tags: "gui,desktop,production", cc: "clang -arch x86_64" }
+    defaults:
+      run:
+        shell: bash
+        working-directory: installer
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: installer/go.mod
+      - if: matrix.goos == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "1"
+          CC: ${{ matrix.cc }}
+        run: |
+          [ -n "$CC" ] || unset CC
+          go build -trimpath -tags "${{ matrix.tags }}" -ldflags "-s -w ${{ matrix.ldflags }}" \
+            -o "dist/lvs-installer-${{ matrix.name }}${{ matrix.ext }}" .
+      - if: matrix.goos == 'linux'
+        name: The GUI build still runs its CLI
+        run: ./dist/lvs-installer-${{ matrix.name }} version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lvs-installer-${{ matrix.name }}
           path: installer/dist/
 
   image:

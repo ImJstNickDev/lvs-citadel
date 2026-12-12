@@ -112,6 +112,14 @@ tablet's image, and the license's activation code (printed sheet or the license 
    the name becomes 1, 2, 3… ("Room {n}"); then *Print their QR codes* opens a sheet with six
    codes per A4 page, to cut out. *Licenses → Print codes* does the same with every code not
    used yet.
+The easiest way is the **graphical installer**: double click it, choose *Sign in to
+Citadel* (or an `.lvsimg` already downloaded, also by dragging it onto the window) and follow
+the steps; at the end it shows the activation QR. On Windows and macOS the first start asks
+for confirmation because the program is not signed (Windows: *More info → Run anyway*;
+macOS: right click → *Open*). Linux needs WebKitGTK 4.1; without it use the `-cli` file, which
+has the same commands as below. If the tablet is not found open *Settings › Diagnostics* (or
+`lvs-installer doctor`). The same steps from the command line:
+
 2. **Fastboot.** Tablet off; hold **Volume down + Power**, release Power at the Lenovo logo,
    keep Volume down until the fastboot screen appears. Connect the cable.
    **The archives.** The simplest way: sign in to Citadel from the PC with a code, and the
@@ -306,7 +314,7 @@ license step when activation fails.
 
 | What you see | What to do |
 |---|---|
-| *found 0 devices* / *not in fastboot mode* | Put the tablet in fastboot as in §4 and plug the cable in again (a direct USB port, not a hub). On Linux, if `fastboot devices` works only with `sudo`, a udev rule for your user is missing; Windows needs Google's USB driver. |
+| *found 0 devices* / *not in fastboot mode* | Put the tablet in fastboot as in §4 and plug the cable in again (a direct USB port, not a hub). On Linux, if `fastboot devices` works only with `sudo`, a udev rule for your user is missing: *Settings › Diagnostics → Install the rule*, or `sudo lvs-installer doctor --install-udev`; Windows needs Google's USB driver. |
 | *found 2 devices* | Connect one tablet at a time, or use `--serial`. |
 | *the image is for …* | The image is for another tablet model. |
 | *about 5 GB free needed* | Images are unpacked to a temporary folder: free some space or use `--workdir`. |

@@ -177,3 +177,27 @@ func TestWriteStops(t *testing.T) {
 		t.Fatalf("write was not stopped: %v after %s", err, time.Since(start))
 	}
 }
+
+func TestUdevRuleAndDoctorText(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "51-lvs-installer.rules")
+	if err := writeUdevRule(p, false); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	if !strings.Contains(string(b), `ENV{ID_USB_INTERFACES}=="*:ff4203:*", TAG+="uaccess"`) || strings.Contains(string(b), "MODE=") {
+		t.Fatalf("rule: %s", b)
+	}
+	for _, c := range []struct {
+		r    diagRow
+		want string
+	}{
+		{diagRow{ID: "fastboot", State: "ok", Detail: "downloaded|37.0.1|/x/fastboot"}, "/x/fastboot (37.0.1, downloaded)"},
+		{diagRow{ID: "usb", State: "fail", Detail: "denied"}, "may not use it"},
+		{diagRow{ID: "space", State: "ok", Detail: "6442450944|/w"}, "6.0 GB free in /w"},
+		{diagRow{ID: "citadel", State: "ok", Detail: "c.example|42"}, "c.example answers in 42 ms"},
+	} {
+		if got := doctorText(c.r); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.r.ID, got, c.want)
+		}
+	}
+}

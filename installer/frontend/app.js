@@ -86,7 +86,8 @@ const T = {
     freeOf: "{f} liberi · ne servono circa {n}", emptyCache: "La cache è vuota.", freed: "Liberati {s}",
     diagS: "Controlla che questo computer possa scrivere un tablet. Se chiedi aiuto, allega il rapporto.",
     dFastboot: "fastboot", dUsb: "Permessi USB", dUsbD: "Su Linux serve una regola udev per usare il tablet senza essere amministratore.",
-    dUsbOk: "il tablet si può usare", dUsbUnknown: "si vede solo con il tablet collegato in fastboot", dUsbDenied: "il tablet c'è ma manca il permesso: serve la regola udev (lvs-installer doctor)",
+    dUsbOk: "il tablet si può usare", dUsbUnknown: "si vede solo con il tablet collegato in fastboot", dUsbDenied: "il tablet c'è ma questo utente non può usarlo: serve la regola udev",
+    udevBtn: "Installa la regola", udevDone: "Regola installata: scollega e ricollega il tablet",
     dSpace: "Spazio libero", dSpaceD: "{f} nella cartella di lavoro", dCitadel: "Citadel", dCitadelD: "{h} · risponde in {ms} ms",
     dTablet: "Tablet in fastboot", dTabletNone: "nessuno collegato in questo momento", repeat: "Ripeti i controlli", copyReport: "Copia il rapporto",
     lastCheck: "Ultimo controllo alle {t}", srcDownloaded: "scaricato dall'installer", srcChosen: "scelto da te", srcBeside: "accanto all'installer", srcPath: "di sistema",
@@ -162,7 +163,8 @@ const T = {
     freeOf: "{f} free · about {n} needed", emptyCache: "The cache is empty.", freed: "Freed {s}",
     diagS: "Checks that this computer can write a tablet. If you ask for help, attach the report.",
     dFastboot: "fastboot", dUsb: "USB permissions", dUsbD: "On Linux a udev rule is needed to use the tablet without being administrator.",
-    dUsbOk: "the tablet can be used", dUsbUnknown: "visible only with the tablet connected in fastboot", dUsbDenied: "the tablet is there but permission is missing: the udev rule is needed (lvs-installer doctor)",
+    dUsbOk: "the tablet can be used", dUsbUnknown: "visible only with the tablet connected in fastboot", dUsbDenied: "the tablet is there but this user may not use it: the udev rule is needed",
+    udevBtn: "Install the rule", udevDone: "Rule installed: unplug the tablet and plug it in again",
     dSpace: "Free space", dSpaceD: "{f} in the work folder", dCitadel: "Citadel", dCitadelD: "{h} · answers in {ms} ms",
     dTablet: "Tablet in fastboot", dTabletNone: "none connected right now", repeat: "Check again", copyReport: "Copy the report",
     lastCheck: "Last check at {t}", srcDownloaded: "downloaded by the installer", srcChosen: "chosen by you", srcBeside: "next to the installer", srcPath: "system",
@@ -781,7 +783,8 @@ SET.diag = () => {
       title = t("dCitadel");
       if (r.state === "ok") { const [h, ms] = r.detail.split("|"); det = t("dCitadelD", { h: esc(h), ms }); } else det = esc(r.detail);
     }
-    return `<div class="r"><span style="width:18px;display:grid;place-items:center">${icon(r.state)}</span><div style="flex:1;min-width:0"><div class="t">${title}</div><div class="d sel">${det}</div></div></div>`;
+    const fix = r.fix === "udev" ? `<button class="btn2 sm" data-act="install-udev" ${S.set.busy === "udev" ? "disabled" : ""}>${S.set.busy === "udev" ? '<span class="spin"></span>' : ""}${t("udevBtn")}</button>` : "";
+    return `<div class="r"><span style="width:18px;display:grid;place-items:center">${icon(r.state)}</span><div style="flex:1;min-width:0"><div class="t">${title}</div><div class="d sel">${det}</div></div>${fix}</div>`;
   }).join("");
   const at = new Date(S.set.diagAt).toLocaleTimeString(LANG === "it" ? "it-IT" : "en-GB", { hour: "2-digit", minute: "2-digit" });
   return head + `<div class="box diag">${rows}</div><div style="display:flex;align-items:center;gap:10px">
@@ -928,6 +931,11 @@ const ACT = {
       const d = await App().ChooseFolder(); if (!d) return;
       await App().SetPrefs({ ...S.info.prefs, workdir: d }); await refreshInfo(); await loadSection();
     } catch (e) { fail(e); }
+  },
+  "install-udev": async () => {
+    S.set.busy = "udev"; render();
+    try { await App().InstallUdevRule(); toast(t("udevDone")); } catch (e) { S.error = String(e); }
+    S.set.busy = ""; await loadSection();
   },
   "diag-again": async () => { S.set.busy = "diag"; await loadSection(); S.set.busy = ""; render(); },
   "diag-copy": () => copy(`LVS Installer ${S.info.version} · ${S.info.os}\n` + (S.set.diag || []).map((r) => `${r.id}: ${r.state} ${r.detail}`).join("\n")),
