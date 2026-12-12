@@ -270,12 +270,50 @@ could not be sent.
 
 ## 12. When something does not work
 
+On the tablet, the **LVS Sentinel** screen (LVS icon, or the "LVS" quick tile) says why it
+cannot reach Citadel and what to do; in maintenance it also shows the details (image number,
+address, last attempt, the tablet's date, error code). The same messages appear in the
+license step when activation fails.
+
+### Activation and connection
+
+| What the tablet says | What to do |
+|---|---|
+| *Not connected to any network* | Connect it to Wi-Fi: in the license step with *Wi-Fi*, later in maintenance (§8). |
+| *The tablet's date is wrong* | A tablet left flat for long can restart in 1970, and then every certificate looks invalid. Set the date and time, or let it take them from the network, and try again. |
+| *Citadel's certificate is not valid* | The reverse proxy must serve a valid HTTPS certificate (e.g. Let's Encrypt) for exactly the domain written in the image; self-signed or for another name does not work. |
+| *The name cannot be found* | The domain does not exist yet or this network does not resolve it (the network's DNS, Android's Private DNS). |
+| *Does not answer* / *refuses the connection* | Citadel cannot be reached from that network: firewall, port forwarding, proxy down. From a phone on the same network open `https://<domain>/healthz`. |
+| *The proxy cannot reach Citadel* | The proxy answers but the container does not: stopped or restarting (`docker compose ps`, `docker compose logs web`). |
+| *There is no Citadel at that address* | The domain leads to another service. Fix the proxy, or change *Citadel address* in maintenance. |
+| *The answer does not come from this tablet's instance* | The address leads to another Citadel (a test one, say): the tablet trusts only the instance key that built its image. |
+| *The code is not valid or has already been used* | The code was reissued or already used: issue a new one (§4). After 5 failures in 10 minutes the *failed activations* alert fires too. |
+| *This code belongs to license N* | You scanned another tablet's sheet: each image takes only its own license. |
+| *This license has been revoked* | Reactivate it from its page, then issue a new code. |
+
+### Installing (lvs-installer)
+
+| What you see | What to do |
+|---|---|
+| *found 0 devices* / *not in fastboot mode* | Put the tablet in fastboot as in §4 and plug the cable in again (a direct USB port, not a hub). On Linux, if `fastboot devices` works only with `sudo`, a udev rule for your user is missing; Windows needs Google's USB driver. |
+| *found 2 devices* | Connect one tablet at a time, or use `--serial`. |
+| *the image is for …* | The image is for another tablet model. |
+| *about 5 GB free needed* | Images are unpacked to a temporary folder: free some space or use `--workdir`. |
+| *The tablet is in an intermediate state* | The cable came off midway: run the same command again. |
+| *system partition differs* (with `verify`) | The tablet runs another image: install the right one. |
+| The tablet asks for the license again after installing | Expected with `--mode new` and after a factory reset: use the license's code (§4). |
+
+### Citadel
+
 | What you see | What to do |
 |---|---|
 | Tablet offline | Check its Wi-Fi on site. It catches up by itself when it is back: commands wait. |
 | Commands always take about 5 minutes while the tablet is online | The live channel is not getting through: the reverse proxy lacks WebSocket support ([README](../README.md#deploy)). |
 | Remote screen, files or terminal do not connect | Same cause: WebSockets in the reverse proxy. |
 | A Wi-Fi change was *rolled back* | The tablet could not reach Citadel with the new settings for 10 minutes and went back to the old ones, as designed. |
-| The tablet asks for the license again after a reset | Issue a new activation code (§4). |
+| *Images* warns that the address is local | An image built with `localhost` or a private IP will not reach Citadel outside that network: set `CITADEL_PUBLIC_URL` to the HTTPS domain before building. |
 | A build failed | The message is on the build; often the release folder is incomplete or LVS Sentinel is missing from **Apps**. |
+| A release import stopped | Reload the page and pick the same file again: it resumes where it got to. |
+| The disk fills up with images | *Images → Space* lists what can go (older images, failed builds, unused base archives); the ones on tablets stay. |
 | *Administration → Instance* shows a red check | `/healthz` answers 503 too: database, instance key, background jobs or disk space. Under 5 GB free the disk shows as low, still working. |
+| Alerts do not arrive | *Administration → Alerts → Send a test*: the error is below the button. Check that the ntfy app subscribes to the same topic. |

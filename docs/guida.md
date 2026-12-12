@@ -276,12 +276,50 @@ inviare.
 
 ## 12. Quando qualcosa non va
 
+Dal tablet: la schermata di **LVS Sentinel** (icona LVS, o la tessera rapida "LVS") dice
+perché non raggiunge Citadel e cosa fare; in manutenzione mostra anche i dettagli (numero
+dell'immagine, indirizzo, ultimo tentativo, data del tablet, codice dell'errore). Gli stessi
+messaggi compaiono nel passo della licenza se l'attivazione non riesce.
+
+### Attivazione e collegamento
+
+| Cosa dice il tablet | Cosa fare |
+|---|---|
+| *Non è collegato a nessuna rete* | Collegalo al Wi-Fi: nel passo della licenza con *Wi-Fi*, dopo in manutenzione (§8). |
+| *La data del tablet è sbagliata* | Un tablet rimasto scarico a lungo può ripartire dal 1970 e allora ogni certificato sembra non valido. Imposta data e ora, oppure lascia che le prenda dalla rete, e riprova. |
+| *Il certificato di Citadel non è valido* | Il reverse proxy deve servire un certificato HTTPS valido (per esempio Let's Encrypt) proprio per il dominio scritto nell'immagine; un certificato autofirmato o per un altro nome non va. |
+| *Il nome non si trova* | Il dominio non esiste ancora o questa rete non lo risolve (DNS della rete, DNS privato di Android). |
+| *Non risponde* / *rifiuta la connessione* | Citadel non è raggiungibile da quella rete: firewall, inoltro delle porte, proxy spento. Da un telefono sulla stessa rete apri `https://<dominio>/healthz`. |
+| *Il proxy non raggiunge Citadel* | Il proxy risponde ma il container no: è fermo o si sta riavviando (`docker compose ps`, `docker compose logs web`). |
+| *A quell'indirizzo non c'è un Citadel* | Il dominio porta a un altro servizio. Correggi il proxy, oppure in manutenzione cambia *Indirizzo di Citadel*. |
+| *La risposta non viene dall'istanza di questo tablet* | L'indirizzo porta a un altro Citadel (per esempio uno di prova): il tablet si fida solo della chiave dell'istanza che ha costruito la sua immagine. |
+| *Il codice non è valido o è già stato usato* | Il codice è stato riemesso o è già stato usato: emettine uno nuovo (§4). Dopo 5 errori in 10 minuti arriva anche l'avviso *attivazioni non riuscite*. |
+| *Questo codice appartiene alla licenza N* | Hai scansionato il foglio di un altro tablet: ogni immagine accetta solo la sua licenza. |
+| *Questa licenza è stata revocata* | Riattivala dalla sua pagina, poi emetti un codice nuovo. |
+
+### Installazione (lvs-installer)
+
+| Cosa vedi | Cosa fare |
+|---|---|
+| *found 0 devices* / *not in fastboot mode* | Porta il tablet in fastboot come al §4 e ricollega il cavo (meglio una porta USB diretta, non un hub). Su Linux, se `fastboot devices` funziona solo con `sudo`, manca la regola udev per il tuo utente; su Windows serve il driver USB di Google. |
+| *found 2 devices* | Collega un tablet alla volta, oppure usa `--serial`. |
+| *the image is for …* | L'immagine è per un altro modello di tablet. |
+| *about 5 GB free needed* | Le immagini si scompattano in una cartella temporanea: libera spazio o usa `--workdir`. |
+| *The tablet is in an intermediate state* | il cavo si è staccato a metà: rilancia lo stesso comando. |
+| *system partition differs* (con `verify`) | Sul tablet c'è un'altra immagine: reinstalla quella giusta. |
+| Dopo l'installazione il tablet chiede di nuovo la licenza | È normale con `--mode new` e dopo un ripristino di fabbrica: usa il codice della licenza (§4). |
+
+### Citadel
+
 | Cosa vedi | Cosa fare |
 |---|---|
 | Tablet offline | Controlla il suo Wi-Fi sul posto. Quando torna si rimette in pari da solo: i comandi aspettano. |
 | I comandi ci mettono sempre circa 5 minuti anche con il tablet online | Il canale in tempo reale non passa: nel reverse proxy mancano i WebSocket ([README](../README.md#deploy)). |
 | Schermo remoto, file o terminale non si collegano | Stessa causa: i WebSocket nel reverse proxy. |
 | Una modifica al Wi-Fi è stata *annullata* | Con le nuove impostazioni il tablet non ha raggiunto Citadel per 10 minuti ed è tornato a quelle di prima, come previsto. |
-| Dopo un ripristino il tablet chiede di nuovo la licenza | Emetti un nuovo codice di attivazione (§4). |
+| *Immagini* avvisa che l'indirizzo è locale | Un'immagine costruita con `localhost` o un IP privato non raggiungerà Citadel fuori da quella rete: imposta `CITADEL_PUBLIC_URL` con il dominio HTTPS prima di costruire. |
 | Una build è fallita | Il messaggio è sulla build; spesso la cartella della release è incompleta o manca LVS Sentinel in **App**. |
+| Un'importazione di release si è interrotta | Ricarica la pagina e scegli di nuovo lo stesso file: riprende da dove era arrivata. |
+| Il disco si riempie di immagini | *Immagini → Spazio* elenca cosa si può togliere (immagini vecchie, build fallite, archivi base non usati); quelle sui tablet restano. |
 | *Amministrazione → Istanza* mostra un controllo in rosso | Anche `/healthz` risponde 503: database, chiave dell'istanza, lavori in background o spazio su disco. Sotto i 5 GB liberi il disco risulta quasi pieno, ma funziona. |
+| Gli avvisi non arrivano | *Amministrazione → Avvisi → Invia una prova*: l'errore è sotto il pulsante. Controlla che l'app ntfy sia iscritta allo stesso argomento. |
