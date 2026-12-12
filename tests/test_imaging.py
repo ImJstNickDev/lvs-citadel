@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -205,6 +206,7 @@ def test_license_image_end_to_end(cfg, owner_client, tmp_path):
     assert build["state"] == "done", build["error"]
 
     archive = cfg.builds_dir / build["file"]
+    assert build["sha256"] == sparse.sha256_file(archive) and build["bytes"] == archive.stat().st_size
     m = manifest_of(archive)
     assert m["kind"] == "license" and m["license"] == "0001" and m["release"] == rel.name
     assert [a["package"] for a in m["apps"]] == ["org.example.kiosk"]
@@ -395,6 +397,28 @@ def test_build_state_while_running(cfg, owner_client):
     assert c.get("/builds/999/state").status_code == 404
 
 
+def _empty(tmp_path):
+    p = tmp_path / "empty.bin"
+    p.write_bytes(b"")
+    return p
+
+
+def test_crc32_combine_without_isal():
+    from citadel.imaging import pdeflate
+    import random
+    # the pure-Python fallback, as used when isal is missing
+    src = __import__("inspect").getsource(pdeflate)
+    ns: dict = {}
+    body = src[src.index("    def crc32_combine("):src.index("        return crc1 ^ crc2") + len("        return crc1 ^ crc2")]
+    exec(__import__("textwrap").dedent(body), ns)
+    rnd = random.Random(3)
+    for n1, n2 in ((0, 5), (7, 0), (1, 1), (4096, 4 << 20), (12345, 6789)):
+        a, b = rnd.randbytes(n1), rnd.randbytes(n2)
+        assert ns["crc32_combine"](zlib.crc32(a), zlib.crc32(b), len(b)) == zlib.crc32(a + b)
+    a, b = rnd.randbytes(1000), rnd.randbytes(3000)          # and the one in use
+    assert pdeflate.crc32_combine(zlib.crc32(a), zlib.crc32(b), len(b)) == zlib.crc32(a + b)
+
+
 def test_parallel_deflate_is_valid_and_independent_of_threads(tmp_path, monkeypatch):
     from citadel.imaging import pdeflate
     import random
@@ -405,14 +429,22 @@ def test_parallel_deflate_is_valid_and_independent_of_threads(tmp_path, monkeypa
     for threads in (2, 5):
         monkeypatch.setattr(pdeflate, "workers", lambda n=threads: n)
         path = tmp_path / f"t{threads}.zip"
-        with zipfile.ZipFile(path, "w", allowZip64=True) as z, pdeflate.deflating() as open_entry:
-            with open_entry(z, builder._info("big.img")) as dst:
+        src = tmp_path / "big.bin"
+        src.write_bytes(data)
+        with zipfile.ZipFile(path, "w", allowZip64=True) as z, pdeflate.deflating() as d:
+            with d.open_entry(z, builder._info("big.img")) as dst:
                 for i in range(0, len(data), 1 << 20):      # written in odd-sized pieces
                     dst.write(data[i:i + (1 << 20)])
+            assert d.add_file(z, builder._info("file.img"), src) == hashlib.sha256(data).hexdigest()
+            assert d.add_file(z, builder._info("empty.img"), _empty(tmp_path)) \
+                == hashlib.sha256(b"").hexdigest()
         with zipfile.ZipFile(path) as z:
-            assert z.testzip() is None and z.read("big.img") == data
-            info = z.getinfo("big.img")
-            assert info.compress_type == zipfile.ZIP_DEFLATED and info.compress_size < len(data) // 2
+            assert z.testzip() is None and z.read("big.img") == data and z.read("file.img") == data
+            assert z.read("empty.img") == b""
+            for name in ("big.img", "file.img"):
+                info = z.getinfo(name)
+                assert info.compress_type == zipfile.ZIP_DEFLATED and info.compress_size < len(data) // 2
+                assert info.CRC == zlib.crc32(data)
         outs.append(path.read_bytes())
     assert outs[0] == outs[1]
 

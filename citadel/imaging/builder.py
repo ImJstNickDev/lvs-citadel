@@ -12,6 +12,7 @@ Each archive is a zip with `manifest.json` = {"p": payload, "s": signature, "key
 signed by the instance key (payload type `lvsimg`), next to the images it lists.
 """
 import hashlib
+import io
 import json
 import logging
 import os
@@ -223,12 +224,48 @@ def _workdir(cfg: Config, build_id: int) -> Path:
     return Path(tempfile.mkdtemp(prefix=f"build-{build_id}-", dir=base))
 
 
-def _publish(cfg: Config, tmp_zip: Path, final: Path) -> dict:
+class _HashingFile(io.RawIOBase):
+    """The archive's file, hashed as it is written. It cannot seek, so zipfile streams: sizes and
+    CRC follow each entry (data descriptors, read by any unzip) instead of being written back
+    into its header, and the archive's SHA-256 needs no second read of 1.7 GB."""
+
+    def __init__(self, path: Path):
+        self.f = open(path, "wb")
+        self.h = hashlib.sha256()
+        self.pos = 0
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, b) -> int:
+        n = self.f.write(b)
+        self.h.update(b)
+        self.pos += n
+        return n
+
+    def tell(self) -> int:
+        return self.pos
+
+    def seekable(self) -> bool:
+        return False
+
+    def seek(self, *_):
+        raise io.UnsupportedOperation("seek")
+
+    def flush(self) -> None:
+        self.f.flush()
+
+    def close(self) -> None:
+        if not self.closed:
+            super().close()                     # flushes first
+            self.f.close()
+
+
+def _publish(cfg: Config, tmp_zip: Path, final: Path, sha256: str) -> dict:
     """Move the finished archive into builds/; `file` is relative to the builds folder."""
     final.parent.mkdir(parents=True, exist_ok=True)
     os.replace(tmp_zip, final)
-    return {"file": str(final.relative_to(cfg.builds_dir)), "bytes": final.stat().st_size,
-            "sha256": sparse.sha256_file(final)}
+    return {"file": str(final.relative_to(cfg.builds_dir)), "bytes": final.stat().st_size, "sha256": sha256}
 
 
 def _info(name: str) -> zipfile.ZipInfo:
@@ -259,19 +296,14 @@ def build_base(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_progr
     try:
         tmp_zip = work / "base.lvsimg"
         entries = []
-        with zipfile.ZipFile(tmp_zip, "w", allowZip64=True) as z, pdeflate.deflating() as open_entry:
+        out = _HashingFile(tmp_zip)
+        with out, zipfile.ZipFile(out, "w", allowZip64=True) as z, pdeflate.deflating() as deflater:
             for p in rel.partitions:
                 name = f"{p.name}.img"
-                digest = hashlib.sha256()
                 progress.start("archive", p.name)
-                advance = progress.bytes(p.bytes)
                 st = p.path.stat()
-                with open(p.path, "rb") as src, open_entry(z, _info(name)) as dst:
-                    while chunk := src.read(sparse.WINDOW):
-                        digest.update(chunk)
-                        dst.write(chunk)
-                        advance(len(chunk))
-                if digest.hexdigest() != p.sha256:
+                digest = deflater.add_file(z, _info(name), p.path, progress.bytes(p.bytes))
+                if digest != p.sha256:
                     raise BuildError(f"{p.path.name}: SHA-256 differs from release.json")
                 _remember_hash(cfg, p.path, st, p.sha256)      # license builds need not hash it again
                 entries.append({"name": p.name, "file": name, "bytes": p.bytes, "sha256": p.sha256})
@@ -280,7 +312,7 @@ def build_base(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_progr
                        "instance": fingerprint(cfg.keys_dir)}
             z.writestr(_info("manifest.json"), _manifest(cfg, payload))
         progress.finish()
-        return _publish(cfg, tmp_zip, cfg.builds_dir / "base" / f"base-{rel.name}.lvsimg")
+        return _publish(cfg, tmp_zip, cfg.builds_dir / "base" / f"base-{rel.name}.lvsimg", out.h.hexdigest())
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -305,12 +337,12 @@ def _resolve_apps(cfg: Config, refs: list[str]) -> tuple[catalog.App, list[catal
 
 
 # a license build's steps, as fractions of the system partition's size (see Progress), measured
-# on the reference release (4 GB system, 57 MB delta). With the metadata image: write 0.2 s,
-# check 0.1 s, delta 0.1 s, archive 0.3 s while the 4 GB hash (1.0 s) runs alongside. With a
+# on the reference release (4 GB system, 113 MB delta). With the metadata image: prepare 0.1 s,
+# write 0.2 s, delta 0.15 s, archive 0.1 s while the 4 GB hash (~1.0 s) runs alongside. With a
 # full copy (no holes): copy 1.6 s without reflinks, write 1.0 s, delta + hash 1.1 s.
 OVERLAY = True          # metadata-only image instead of a full copy (tests turn it off to compare)
-LICENSE_PLAN = (("prepare", 0.03), ("write", 0.03), ("delta", 0.02), ("archive", 0.05), ("check", 0.01),
-                ("hash", 0.14))
+LICENSE_PLAN = (("prepare", 0.014), ("write", 0.028), ("delta", 0.02), ("archive", 0.014), ("check", 0.003),
+                ("hash", 0.08))
 LICENSE_PLAN_COPY = (("prepare", 0.03), ("copy", 0.22), ("write", 0.06), ("check", 0.03),
                      ("delta", 0.28), ("archive", 0.14))
 
@@ -404,13 +436,12 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
             stats = sparse.make_delta(base.path, target, delta, progress.bytes(base.bytes), target_hash)
             target.unlink()
         progress.start("archive")
-        delta_sha = sparse.sha256_file(delta)
         tmp_zip = work / "license.lvsimg"
-        z = zipfile.ZipFile(tmp_zip, "w", allowZip64=True)
+        out = _HashingFile(tmp_zip)
+        z = zipfile.ZipFile(out, "w", allowZip64=True)
         try:
-            with pdeflate.deflating() as open_entry:
-                with open(delta, "rb") as src, open_entry(z, _info("system.delta.simg")) as dst:
-                    shutil.copyfileobj(src, dst, sparse.WINDOW)
+            with pdeflate.deflating() as deflater:
+                delta_sha = deflater.add_file(z, _info("system.delta.simg"), delta)
             if hashing:
                 progress.start("check")
                 checking.result()
@@ -430,8 +461,10 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
             z.writestr(_info("manifest.json"), _manifest(cfg, payload))
         finally:
             z.close()
+            out.close()
         progress.finish()
-        result = _publish(cfg, tmp_zip, cfg.builds_dir / "licenses" / lid / f"{lid}-{row['id']}.lvsimg")
+        result = _publish(cfg, tmp_zip, cfg.builds_dir / "licenses" / lid / f"{lid}-{row['id']}.lvsimg",
+                          out.h.hexdigest())
         result["target_sha256"] = target_sha
         return result
     finally:
