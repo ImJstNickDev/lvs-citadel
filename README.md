@@ -88,6 +88,7 @@ flowchart LR
 | — | Instance-ready card, build progress, OS releases and wallpapers from the panel, which image each tablet runs and cleanup, app versions per tablet, licenses in bulk with a printable QR sheet, ntfy alerts, common problems in the guide | **0.5** |
 | — | Graphical lvs-installer (Windows, macOS, Linux) and terminal installer; installer sign-in with a code at `/connect`, image download and cache, activation QR at the end; `lvs-installer doctor` | **0.6** |
 | — | Image builds faster (base about 4×, license image about 2×: parallel compression, one-pass delta); the installer waits for the tablet to use its license; installer `--scale` for HiDPI screens | **0.6.1** |
+| — | License images without copying the 4 GB system (identical result), base archives 3× faster still (ISA-L, parallel checksums); optional `CITADEL_EMBEDDED_NATIVE_LIBS` | **0.6.2** |
 
 ## Deploy
 
