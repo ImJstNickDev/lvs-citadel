@@ -309,7 +309,7 @@ def _resolve_apps(cfg: Config, refs: list[str]) -> tuple[catalog.App, list[catal
 # check 0.1 s, delta 0.1 s, archive 0.3 s while the 4 GB hash (1.0 s) runs alongside. With a
 # full copy (no holes): copy 1.6 s without reflinks, write 1.0 s, delta + hash 1.1 s.
 OVERLAY = True          # metadata-only image instead of a full copy (tests turn it off to compare)
-LICENSE_PLAN = (("prepare", 0.03), ("write", 0.03), ("check", 0.02), ("delta", 0.02), ("archive", 0.05),
+LICENSE_PLAN = (("prepare", 0.03), ("write", 0.03), ("delta", 0.02), ("archive", 0.05), ("check", 0.01),
                 ("hash", 0.14))
 LICENSE_PLAN_COPY = (("prepare", 0.03), ("copy", 0.22), ("write", 0.06), ("check", 0.03),
                      ("delta", 0.28), ("archive", 0.14))
@@ -330,8 +330,8 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
         raise BuildError(f"closed release with a local Citadel URL ({url or 'none'}): the tablet could never activate")
     work = _workdir(cfg, row["id"])
     target = work / "system.img"
-    copying, hashing, stop = None, None, threading.Event()
-    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="system-hash")
+    copying, hashing, checking, stop = None, None, None, threading.Event()
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="license-check")
     try:
         # the files go into a metadata-only image of the base (a few MB in 20 ms: no 4 GB copy,
         # nothing for the disk to write); where holes are not kept, into a full copy
@@ -352,11 +352,12 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
         profile = dict(rel.profile or {})
         spec = wallpaper.load(cfg.branding_dir)
         if spec:
-            walls = {}
+            walls, rendering = {}, []
             for kind, name in DEVICE_WALLPAPERS.items():
-                if kind in spec:
+                if kind in spec:            # rendered on the pool while the libraries are extracted
                     f = work / name
-                    f.write_bytes(wallpaper.render(cfg.branding_dir, spec, kind, lid))
+                    rendering.append(pool.submit(lambda f=f, kind=kind: f.write_bytes(
+                        wallpaper.render(cfg.branding_dir, spec, kind, lid))))
                     files.append(ext4.Entry(f"{MEDIA_DIR}/{name}", f))
                     walls[kind] = f"{DEVICE_MEDIA}/{name}"
             profile["wallpaper"] = walls
@@ -371,6 +372,9 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
             isa = apk.extract_native_libs(app.path, libs)
             if isa:
                 files += [ext4.Entry(f"{home}/lib/{isa}/{f.name}", f) for f in sorted(libs.iterdir())]
+        if spec:
+            for r in rendering:
+                r.result()
 
         if copying:
             progress.start("copy")
@@ -388,9 +392,8 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
             extents = sparse.data_extents(target)
             hashing = pool.submit(sparse.overlay_hash, base.path, target, extents, target_hash,
                                   progress.bytes_for("hash", base.bytes), stop)
-            progress.start("check")
-            ext4.fsck(target)
-            ext4.verify(target, files)
+            # fsck and reading the files back only read the image: alongside too
+            checking = pool.submit(lambda: (ext4.fsck(target), ext4.verify(target, files)))
             progress.start("delta")
             stats = sparse.make_delta(base.path, target, delta, overlay=extents)
         else:
@@ -409,6 +412,8 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
                 with open(delta, "rb") as src, open_entry(z, _info("system.delta.simg")) as dst:
                     shutil.copyfileobj(src, dst, sparse.WINDOW)
             if hashing:
+                progress.start("check")
+                checking.result()
                 progress.start("hash")
                 hashing.result()
             target_sha = target_hash.hexdigest()

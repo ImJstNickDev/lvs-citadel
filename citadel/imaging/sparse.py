@@ -6,6 +6,7 @@ when a block is one repeated 32-bit word. Flashing BASE then DELTA leaves the pa
 byte-identical to TARGET.
 """
 import hashlib
+import mmap
 import os
 import queue
 import struct
@@ -155,13 +156,34 @@ def _changed_runs(base: Path, target: Path, size: int, on_bytes=None, target_has
 
 def overlay_hash(base: Path, target: Path, overlay: list[tuple[int, int]], h, on_bytes=None,
                  stop: threading.Event | None = None) -> None:
-    """Feeds h the target as it would be on the tablet: the base with the overlay laid over it."""
-    for a, b in _windows(base, target, overlay):
-        if stop is not None and stop.is_set():
-            raise SparseError("stopped")
-        h.update(b)
-        if on_bytes:
-            on_bytes(len(b))
+    """Feeds h the target as it would be on the tablet: the base with the overlay laid over it.
+    The base is mapped, not read: the hash runs straight on the page cache, no copies."""
+    size = os.path.getsize(base)
+    with open(base, "rb") as fb, open(target, "rb") as ft, \
+            mmap.mmap(fb.fileno(), 0, access=mmap.ACCESS_READ) as mb:
+        view = memoryview(mb)
+        try:
+            pos = 0
+            for s, e in [*overlay, (size, size)]:
+                while pos < s:                       # the base, in windows (progress, stop)
+                    if stop is not None and stop.is_set():
+                        raise SparseError("stopped")
+                    n = min(WINDOW * 4, s - pos)
+                    h.update(view[pos:pos + n])
+                    pos += n
+                    if on_bytes:
+                        on_bytes(n)
+                if s < e:
+                    ft.seek(s)
+                    data = ft.read(e - s)
+                    if len(data) != e - s:
+                        raise SparseError("the target is shorter than the base")
+                    h.update(data)
+                    pos = e
+                    if on_bytes:
+                        on_bytes(e - s)
+        finally:
+            view.release()
 
 
 def _overlay_runs(base: Path, target: Path, overlay: list[tuple[int, int]]):
