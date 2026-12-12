@@ -1753,3 +1753,18 @@ label.be-drop { display: flex; flex-direction: column; align-items: center; gap:
 .matrix-legend { display: flex; gap: 1rem; flex-wrap: wrap; }
 .sheet-cta { margin: -.4rem 0 1rem; }
 .count-field small { min-height: 1.2em; }
+
+/* Admin → Alerts */
+.alerts-hero { display: flex; gap: 1rem; align-items: center; }
+.alerts-hero h2 { margin: 0; }
+.ah-ico { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; border: 1px solid var(--line); flex: none; }
+.alerts-hero.on .ah-ico { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
+.alerts-hero.off .ah-ico { color: var(--muted); }
+.auth-fields[hidden] { display: none; }
+.inline-select { flex-direction: row; align-items: center; gap: .8rem; padding: .2rem 1rem .7rem; white-space: nowrap; }
+.inline-select select, .inline-select .combo-field { width: auto; flex: 0 0 auto; min-width: 9rem; max-width: 14rem; }
+.test-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.test-row h2 { margin: 0; }
+.sent-list { list-style: none; margin: .4rem 0 0; padding: 0; }
+.sent-list li { display: flex; gap: .7rem; align-items: center; padding: .4rem 0; border-top: 1px solid var(--line); font-size: .88rem; flex-wrap: wrap; }
+.sent-list .dot.bad { background: var(--red-2); }

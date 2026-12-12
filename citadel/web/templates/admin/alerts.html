@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('alerts.title') }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="titles">
+    <p class="eyebrow">{{ instance_name }}</p>
+    <h1>{{ t('nav.admin') }}</h1>
+  </div>
+</header>
+{% include "admin/_nav.html" %}
+{% include "_messages.html" %}
+
+<section class="card alerts-hero {{ 'on' if s.enabled and s.url else 'off' }}">
+  <span class="ah-ico">{{ icon('bell') }}</span>
+  <div>
+    <h2>{{ t('alerts.state_on') if s.enabled and s.url else t('alerts.state_off') }}</h2>
+    <p class="muted small">{% if s.enabled and s.url %}{{ t('alerts.state_on_sub', url=s.url) }}{% else %}{{ t('alerts.state_off_sub') }}{% endif %}</p>
+  </div>
+</section>
+
+<form method="post" action="/admin/alerts" class="alerts-form" data-alerts-form>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <section class="card stack">
+    <h2>{{ icon('send') }} {{ t('alerts.where') }}</h2>
+    <label class="switch-row"><span><strong>{{ t('alerts.enable') }}</strong><small>{{ t('alerts.enable_help') }}</small></span>
+      <input type="checkbox" class="switch" name="enabled" value="1" {% if s.enabled %}checked{% endif %}></label>
+    <label>{{ t('alerts.url') }}
+      <input type="url" name="url" value="{{ s.url }}" placeholder="https://ntfy.sh/{{ t('alerts.topic_example') }}" spellcheck="false" autocomplete="off">
+      <small class="muted">{{ t('alerts.url_help') }}</small></label>
+    <fieldset class="seg-radio" aria-label="{{ t('alerts.auth') }}" data-auth>
+      {% for a in ['none', 'token', 'basic'] %}
+      <label><input type="radio" name="auth" value="{{ a }}" {% if s.auth == a %}checked{% endif %}><span>{{ t('alerts.auth_' ~ a) }}</span></label>
+      {% endfor %}
+    </fieldset>
+    <div class="auth-fields" data-auth-for="token">
+      <label>{{ t('alerts.token') }}
+        <input type="password" name="token" autocomplete="off" placeholder="{{ t('alerts.saved_keep') if s.token else 'tk_…' }}"></label>
+    </div>
+    <div class="auth-fields grid" data-auth-for="basic">
+      <label>{{ t('alerts.user') }} <input name="user" value="{{ s.user }}" autocomplete="off"></label>
+      <label>{{ t('alerts.password') }} <input type="password" name="password" autocomplete="new-password" placeholder="{{ t('alerts.saved_keep') if s.password else '' }}"></label>
+    </div>
+  </section>
+
+  <section class="card stack">
+    <h2>{{ icon('alert') }} {{ t('alerts.what') }}</h2>
+    <p class="muted small">{{ t('alerts.what_help') }}</p>
+    <div class="app-picks">
+      {% for e in events %}
+      <label class="switch-row"><span><strong>{{ t('alerts.ev_' ~ e) }}</strong><small>{{ t('alerts.ev_' ~ e ~ '_help') }}</small></span>
+        <input type="checkbox" class="switch" name="ev_{{ e }}" value="1" {% if e in s.events %}checked{% endif %}></label>
+      {% if e == 'tablet_offline' %}
+      <label class="inline-select">{{ t('alerts.offline_after') }}
+        <select name="offline_minutes">{% for m in offline_choices %}<option value="{{ m }}" {% if m == s.offline_minutes %}selected{% endif %}>{{ t('alerts.minutes', n=m) if m < 60 else t('alerts.hour') if m == 60 else t('alerts.hours', n=m // 60) }}</option>{% endfor %}</select></label>
+      {% endif %}
+      {% endfor %}
+    </div>
+    <div class="form-foot"><button type="submit" class="primary">{{ icon('check') }} {{ t('common.save') }}</button></div>
+  </section>
+</form>
+
+<section class="card" id="test">
+  <div class="test-row">
+    <div>
+      <h2>{{ icon('bell') }} {{ t('alerts.test') }}</h2>
+      <p class="muted small">{{ t('alerts.test_help') }}</p>
+    </div>
+    <form method="post" action="/admin/alerts/test">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="secondary" {% if not s.url %}disabled{% endif %}>{{ icon('send') }} {{ t('alerts.test_go') }}</button>
+    </form>
+  </div>
+  {% if test_error %}<div class="note warn">{{ icon('alert') }}<p>{{ t('alerts.test_failed', error=test_error) }}</p></div>{% endif %}
+  {% if sent %}
+  <h3>{{ t('alerts.recent') }}</h3>
+  <ul class="sent-list">
+    {% for m in sent %}
+    <li><span class="dot {{ 'live' if m.ok else 'bad' }}"></span><span class="nowrap small muted">{{ m.ts | ts }}</span>
+      <span>{{ m.title }}</span>{% if not m.ok %}<span class="danger-text small">{{ m.error }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/alerts.js?v={{ asset_v }}"></script>{% endblock %}

@@ -3,12 +3,14 @@ import asyncio
 import json
 import secrets
 from datetime import datetime, timedelta
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from starlette.datastructures import UploadFile
 
-from citadel import backup, db, readiness, retention
+from citadel import alerts, backup, db, readiness, retention
+from citadel.i18n import translator
 from citadel.instance_keys import fingerprint
 from citadel.security import hash_password
 from citadel.web import deps, health
@@ -254,3 +256,79 @@ async def save_upload(cfg, upload: UploadFile):
         while chunk := await upload.read(1024 * 1024):
             f.write(chunk)
     return tmp
+
+
+# --- alerts (ntfy) ------------------------------------------------------------------------
+
+@router.get("/alerts")
+async def alerts_page(request: Request):
+    deps.owner(request)
+    c = deps.conn(request)
+    q = request.query_params
+    return deps.render(request, "admin/alerts.html", s=alerts.settings(c), events=alerts.EVENTS,
+                       offline_choices=alerts.OFFLINE_MINUTES, sent=alerts.recent(c),
+                       notice=q.get("notice"), error=q.get("error"), test_error=q.get("test_error"))
+
+
+def _alerts_form(data, old: dict) -> dict:
+    """The settings from the form; secrets left empty keep the saved ones. Raises ValueError(i18n key)."""
+    enabled = data.get("enabled") == "1"
+    url = (data.get("url") or "").strip()
+    if (url or enabled) and alerts.topic_url(url) is None:
+        raise ValueError("alerts.url_invalid")
+    auth = data.get("auth") if data.get("auth") in ("none", "token", "basic") else "none"
+    token = (data.get("token") or "").strip() or (old["token"] if auth == "token" else "")
+    user = (data.get("user") or "").strip()
+    password = data.get("password") or (old["password"] if auth == "basic" and user == old["user"] else "")
+    if auth == "token" and not token or auth == "basic" and not (user and password):
+        raise ValueError("alerts.auth_missing")
+    try:
+        minutes = int(data.get("offline_minutes") or alerts.DEFAULT_OFFLINE)
+    except ValueError:
+        minutes = alerts.DEFAULT_OFFLINE
+    return {"enabled": enabled, "url": url, "auth": auth, "token": token if auth == "token" else "",
+            "user": user if auth == "basic" else "", "password": password if auth == "basic" else "",
+            "events": [e for e in alerts.EVENTS if data.get(f"ev_{e}") == "1"],
+            "offline_minutes": minutes if minutes in alerts.OFFLINE_MINUTES else alerts.DEFAULT_OFFLINE}
+
+
+@router.post("/alerts")
+async def alerts_save(request: Request):
+    me = deps.owner(request)
+    data = await deps.form(request)
+    c = deps.conn(request)
+    try:
+        s = _alerts_form(data, alerts.settings(c))
+    except ValueError as e:
+        return RedirectResponse(f"/admin/alerts?error={e}", status_code=303)
+    alerts.save(c, s)
+    db.audit(c, "alerts.settings", user=me, ip=deps.client_ip(request),
+             detail=f"{'on' if s['enabled'] else 'off'}, {len(s['events'])} events, auth {s['auth']}")
+    return RedirectResponse("/admin/alerts?notice=common.saved", status_code=303)
+
+
+@router.post("/alerts/test")
+async def alerts_test(request: Request):
+    """A test message with the saved settings, sent now (whether alerts are on or not)."""
+    me = deps.owner(request)
+    await deps.form(request)
+    c = deps.conn(request)
+    s = alerts.settings(c)
+    if not s["url"]:
+        return RedirectResponse("/admin/alerts?error=alerts.url_invalid", status_code=303)
+    t = translator(deps.locale(request))
+    title, body = t("alert.test_title"), t("alert.test_body", name=db.get_setting(c, "instance_name", "LVS Citadel"))
+
+    def go() -> None:                      # in a thread, with its own connection
+        conn = db.connect(request.app.state.cfg.db_path)
+        try:
+            alerts.send(conn, s, "test", title, body)
+        finally:
+            conn.close()
+    try:
+        await asyncio.to_thread(go)
+    except alerts.AlertError as e:
+        db.audit(c, "alerts.test", user=me, detail=f"failed: {e}", ip=deps.client_ip(request))
+        return RedirectResponse(f"/admin/alerts?test_error={quote(str(e))}#test", status_code=303)
+    db.audit(c, "alerts.test", user=me, detail="sent", ip=deps.client_ip(request))
+    return RedirectResponse("/admin/alerts?notice=alerts.test_sent#test", status_code=303)

@@ -9,7 +9,7 @@ import signal
 import threading
 import time
 
-from citadel import backup, db, readiness
+from citadel import alerts, backup, db, readiness
 from citadel.config import Config
 from citadel.imaging import builder, importer
 
@@ -104,6 +104,10 @@ class Worker:
                         r = readiness.probe_now(conn, cfg)
                         if not r["ok"] and r["reason"] != "skipped":
                             log.warning("public URL %s not reachable: %s", r["url"], r["reason"])
+                    try:
+                        alerts.check(cfg, conn)
+                    except Exception:
+                        log.exception("alerts check failed")
                 row = builder.claim_next(conn)
                 if row is None:
                     imp = importer.claim_next(conn)

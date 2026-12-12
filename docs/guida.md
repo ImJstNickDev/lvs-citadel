@@ -259,6 +259,20 @@ Mentre è bloccato contatta Citadel ogni minuto.
   nuovo e si ricollegano da soli. *Prova un backup* controlla che un file si apra, senza
   toccare nulla.
 
+### Avvisi sul telefono
+
+*Amministrazione → Avvisi* (Proprietario) invia una notifica tramite [ntfy](https://ntfy.sh)
+quando serve il tuo intervento: un tablet offline da più di un tempo scelto (1 ora di
+default), un'immagine o un'importazione non riuscita, un backup notturno non riuscito, poco
+spazio su disco, l'indirizzo pubblico che non risponde, molti codici di attivazione
+sbagliati. Sono **spenti di default**: attivali, incolla l'URL dell'argomento (per esempio
+`https://ntfy.sh/` seguito da un nome difficile da indovinare, o un tuo server ntfy) e, per
+un argomento protetto, un token di accesso o utente e password. Basta questo: nell'app ntfy
+del telefono iscriviti allo stesso argomento e premi *Invia una prova*. Ogni problema arriva
+una volta quando inizia, mai ripetuto mentre dura; ogni tipo si può spegnere ("tornato
+online" parte spento). La pagina elenca gli ultimi messaggi e quelli che non è riuscita a
+inviare.
+
 ## 12. Quando qualcosa non va
 
 | Cosa vedi | Cosa fare |

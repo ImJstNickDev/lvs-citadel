@@ -27,6 +27,7 @@ _PREFIXES = (
     ("user.", "access"),
     ("instance.", "access"),
     ("backup.", "access"),
+    ("alerts.", "access"),
 )
 PAGE = 60
 

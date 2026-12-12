@@ -254,6 +254,19 @@ contacts Citadel every minute.
   the tablets keep trusting Citadel: point the domain at the new server and they reconnect
   on their own. *Test a backup* checks that a file opens, without touching anything.
 
+### Alerts on your phone
+
+*Admin → Alerts* (Owner) sends a notification through [ntfy](https://ntfy.sh) when something
+needs you: a tablet offline for longer than a chosen time (1 hour by default), an image or
+release import that failed, a failed nightly backup, little disk space, the public address
+not answering, a burst of wrong activation codes. They are **off by default**: turn them on,
+paste the topic's URL (for example `https://ntfy.sh/` followed by a name hard to guess, or
+your own ntfy server) and, for a protected topic, an access token or a user and password.
+That is all: in the ntfy app on your phone, subscribe to the same topic and press *Send a
+test*. Each problem arrives once when it starts, never repeated while it lasts; each kind
+can be turned off ("back online" starts off). The page lists the last messages and any that
+could not be sent.
+
 ## 12. When something does not work
 
 | What you see | What to do |

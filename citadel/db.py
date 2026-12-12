@@ -237,6 +237,22 @@ MIGRATIONS = [
         finished_at INTEGER
     );
     """,
+    # 15: ntfy alerts: conditions currently alerted (sent once until they clear) and what was sent
+    """
+    CREATE TABLE alert_state (
+        key TEXT PRIMARY KEY,
+        since INTEGER NOT NULL,
+        sent_at INTEGER
+    );
+    CREATE TABLE alerts_sent (
+        id INTEGER PRIMARY KEY,
+        ts INTEGER NOT NULL,
+        event TEXT NOT NULL,
+        title TEXT NOT NULL,
+        ok INTEGER NOT NULL,
+        error TEXT
+    );
+    """,
 ]
 
 
