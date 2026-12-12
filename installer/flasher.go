@@ -110,6 +110,101 @@ func Preflight(fb *Fastboot, serial string, base *Archive, skip []string) (Table
 	return Tablet{Serial: fb.Serial, Product: product}, nil
 }
 
+// TabletCheck is what the GUI shows while waiting for the tablet: each check on its own.
+type TabletCheck struct {
+	Devices    int    `json:"devices"` // in fastboot mode and usable
+	Denied     int    `json:"denied"`  // seen but not usable (permissions)
+	Serial     string `json:"serial"`
+	Product    string `json:"product"`
+	ModelOK    bool   `json:"model_ok"`
+	UnlockedOK bool   `json:"unlocked_ok"`
+	SizesOK    bool   `json:"sizes_ok"`
+	Problem    string `json:"problem"` // the first check that failed
+	Ready      bool   `json:"ready"`
+}
+
+// Inspect runs Preflight's checks and reports them one by one.
+func Inspect(fb Fastboot, serial string, base *Archive) TabletCheck {
+	var c TabletCheck
+	serials, denied, err := fb.DevicesDenied()
+	c.Devices, c.Denied = len(serials), denied
+	if err != nil {
+		c.Problem = err.Error()
+		return c
+	}
+	switch {
+	case serial != "" && !slices.Contains(serials, serial):
+		return c
+	case serial == "" && len(serials) != 1:
+		if len(serials) > 1 {
+			c.Problem = fmt.Sprintf("%d tablets in fastboot mode: connect only one", len(serials))
+		}
+		return c
+	case serial == "":
+		serial = serials[0]
+	}
+	fb.Serial, c.Serial = serial, serial
+	if c.Product, err = fb.Getvar("product"); err != nil {
+		c.Problem = err.Error()
+		return c
+	}
+	if c.ModelOK = c.Product == base.Manifest.Product; !c.ModelOK {
+		c.Problem = fmt.Sprintf("this tablet is %q, the image is for %q", c.Product, base.Manifest.Product)
+		return c
+	}
+	unlocked, err := fb.Getvar("unlocked")
+	if c.UnlockedOK = err == nil && unlocked == "yes"; !c.UnlockedOK {
+		c.Problem = "the bootloader is locked: unlock it first (this erases the tablet)"
+		return c
+	}
+	c.SizesOK = true
+	for _, p := range base.Manifest.Partitions {
+		if size := fb.PartitionSize(p.Name); size >= 0 && size < p.Bytes {
+			c.SizesOK = false
+			c.Problem = fmt.Sprintf("partition %s is %d bytes, image is %d", p.Name, size, p.Bytes)
+			return c
+		}
+	}
+	c.Ready = true
+	return c
+}
+
+// Steps lists what Write will do, in order: "check", "flash:<partition>", "delta",
+// "erase", "reboot" (the GUI draws them before they start).
+func Steps(base, dev *Archive, mode string) []string {
+	out := []string{"check"}
+	for _, p := range base.Manifest.Partitions {
+		out = append(out, "flash:"+p.Name)
+		if p.Name == "system" && dev != nil {
+			out = append(out, "delta")
+		}
+	}
+	if mode == "new" {
+		out = append(out, "erase")
+	}
+	return append(out, "reboot")
+}
+
+// stepOf turns a Reporter phase label into its Steps entry ("" for others).
+func stepOf(label string, dev *Archive) string {
+	switch {
+	case label == "Checking the images":
+		return "check"
+	case strings.HasPrefix(label, "Writing "):
+		rest := strings.TrimPrefix(label, "Writing ")
+		part, file, _ := strings.Cut(rest, " ← ")
+		if dev != nil && file == dev.Manifest.Delta.File {
+			return "delta"
+		}
+		return "flash:" + part
+	case strings.HasPrefix(label, "Erasing data"):
+		return "erase"
+	case label == "Restarting the tablet":
+		return "reboot"
+	}
+	return ""
+}
+
 type file struct {
 	partition, path string
 }

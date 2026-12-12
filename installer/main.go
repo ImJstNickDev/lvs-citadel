@@ -27,8 +27,13 @@ var version = "0.5.0"
 func main() {
 	var err error
 	if len(os.Args) < 2 {
-		// no arguments: the interactive installer (the graphical one comes in a later release)
-		if err = runTUI(nil); err != nil {
+		// no arguments: the graphical installer when it can open a window, else the TUI
+		if guiUsable() {
+			err = runGUI(&common{})
+		} else {
+			err = runTUI(nil)
+		}
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "\nERROR:", err)
 			os.Exit(1)
 		}
@@ -37,6 +42,8 @@ func main() {
 	switch os.Args[1] {
 	case "--tui", "tui":
 		err = runTUI(os.Args[2:])
+	case "--gui", "gui":
+		err = cmdGUI(os.Args[2:])
 	case "check":
 		err = cmdCheck(os.Args[2:])
 	case "flash":
@@ -74,6 +81,18 @@ func main() {
 	}
 }
 
+func cmdGUI(args []string) error {
+	c, err := parse("gui", args)
+	if err != nil {
+		return err
+	}
+	if !guiUsable() {
+		return errors.New("the graphical installer cannot start here (no display, run as root, or built " +
+			"without it): use lvs-installer --tui")
+	}
+	return runGUI(c)
+}
+
 func usage() {
 	fmt.Fprint(os.Stderr, `lvs-installer `+version+` — flash LVS OS images from LVS Citadel
 
@@ -106,7 +125,10 @@ func usage() {
       --scrcpy   also connect adb and open the screen with scrcpy, view only
       --control  with --scrcpy: mouse and keyboard reach the tablet
 
-  lvs-installer --tui    (or no arguments) the interactive installer: choose the image,
+  lvs-installer         (no arguments) the graphical installer; in a terminal without a
+      display, or in builds without it, the interactive one below
+  lvs-installer gui [--serial S] [--fastboot PATH] [--allow-local-url]
+  lvs-installer --tui    the interactive installer in the terminal: choose the image,
       sign in and download, the mode, wait for the tablet, write it
 
   lvs-installer platform-tools

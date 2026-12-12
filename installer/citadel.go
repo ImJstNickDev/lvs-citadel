@@ -7,6 +7,7 @@ package main
 // list and download images; it is kept in the user's config folder (citadel.json, 0600).
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -193,9 +194,18 @@ var pollInterval = func(l *link) time.Duration { return time.Duration(l.Interval
 
 // wait polls until the code is allowed, refused or expired.
 func (l *link) wait(base string) (*session, error) {
+	return l.waitContext(context.Background(), base)
+}
+
+// waitContext is wait that gives up when ctx ends (the GUI's Indietro).
+func (l *link) waitContext(ctx context.Context, base string) (*session, error) {
 	deadline := time.Now().Add(time.Duration(l.ExpiresIn+5) * time.Second)
 	for time.Now().Before(deadline) {
-		time.Sleep(pollInterval(l))
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(pollInterval(l)):
+		}
 		var r struct {
 			Token     string `json:"token"`
 			User      string `json:"user"`

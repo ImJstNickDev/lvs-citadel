@@ -55,19 +55,31 @@ func (f Fastboot) args(a ...string) []string {
 
 // Devices lists the serials of devices in fastboot mode.
 func (f Fastboot) Devices() ([]string, error) {
-	out, err := exec.Command(f.Bin, "devices").Output()
+	serials, _, err := f.DevicesDenied()
+	return serials, err
+}
+
+// DevicesDenied also counts the devices fastboot sees but may not open ("no permissions":
+// Linux without a udev rule for the tablet).
+func (f Fastboot) DevicesDenied() ([]string, int, error) {
+	out, err := exec.Command(f.Bin, "devices").CombinedOutput()
 	if err != nil {
-		return nil, fmt.Errorf("fastboot devices: %w", err)
+		return nil, 0, fmt.Errorf("fastboot devices: %w", err)
 	}
 	var serials []string
+	denied := 0
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
-		if len(fields) >= 2 && fields[1] == "fastboot" {
+		line := sc.Text()
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) >= 2 && fields[1] == "fastboot":
 			serials = append(serials, fields[0])
+		case strings.Contains(line, "no permissions"):
+			denied++
 		}
 	}
-	return serials, nil
+	return serials, denied, nil
 }
 
 // Getvar returns a bootloader variable ("" when the bootloader does not know it).
