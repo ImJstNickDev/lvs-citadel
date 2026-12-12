@@ -20,6 +20,7 @@ _PREFIXES = (
     ("license.", "licenses"),
     ("image.", "images"),
     ("app.", "images"),
+    ("release.", "images"),
     ("login", "access"),
     ("account.", "access"),
     ("user.", "access"),

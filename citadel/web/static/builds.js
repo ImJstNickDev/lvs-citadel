@@ -65,7 +65,7 @@
     async function tick() {
       let next = document.hidden ? 4000 : 1000;
       try {
-        const r = await fetch(`/builds/${id}/state`, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
+        const r = await fetch(box.dataset.stateUrl || `/builds/${id}/state`, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
         if (r.ok) {
           const st = await r.json();
           if (st.state === 'done' || st.state === 'failed') {

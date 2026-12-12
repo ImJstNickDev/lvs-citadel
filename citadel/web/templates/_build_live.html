@@ -1,6 +1,6 @@
 {# a queued or running build, followed live by builds.js: phase, bar, time left #}
 {% if b.row.state in ('queued', 'running') %}
-<div class="build-live" data-build-live="{{ b.row.id }}" data-t-eta="{{ t('build.eta', time='{time}') }}"
+<div class="build-live" data-build-live="{{ b.row.id }}" data-state-url="{{ live_url or '/builds/%d/state' % b.row.id }}" data-t-eta="{{ t('build.eta', time='{time}') }}"
      data-t-done="{{ t('build.notify_done', name='{name}') }}" data-t-failed="{{ t('build.notify_failed', name='{name}') }}" data-t-bell="{{ t('build.bell') }}" data-t-running="{{ t('image.state_running') }}">
   <progress max="1000" value="0" aria-label="{{ t('build.progress') }}"></progress>
   <span class="build-live-text"><span data-build-label>{{ t('image.state_queued') if b.row.state == 'queued' else t('build.phase_start') }}</span>

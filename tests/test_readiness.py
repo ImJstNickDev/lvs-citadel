@@ -59,7 +59,7 @@ def test_card_on_a_new_instance(cfg, owner_client, monkeypatch):
     for key in ("url", "release", "sentinel", "branding", "backup"):
         assert f'data-check="{key}"' in page
     assert "is not HTTPS" in page                        # the test instance is http://testserver
-    assert "None in data/os/" in page and "Not in the app catalogue" in page
+    assert "no image can be built" in page and "Not in the app catalogue" in page
     assert "No passphrase yet" in page and 'href="/admin/backup"' in page
 
     # an HTTPS URL: unknown until probed, then what the probe found

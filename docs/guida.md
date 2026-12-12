@@ -56,9 +56,13 @@ dice cosa non va e porta dove si risolve; quando è tutto a posto si riduce a un
 
 ## 3. Preparare le immagini
 
-1. **Release di LvOS.** Copia la cartella della release (immagini delle partizioni e
-   `release.json`) in `data/os/<release>/` sul server. Compare in **Immagini → Release del
-   sistema**. Premi *Crea l'archivio base*: `base-<release>.lvsimg` (circa 1,6 GB) è uguale
+1. **Release di LvOS.** Arriva come pacchetto, `lvsos-<release>.zip` (creato dalla cartella
+   della release con `citadel pack-release <cartella>`). In **Immagini → Release del sistema →
+   Aggiungi una release del sistema** (Proprietario) trascinalo nella pagina, oppure incolla
+   l'indirizzo da cui scaricarlo. Il caricamento va a pezzi e riprende se si interrompe:
+   scegli di nuovo lo stesso file. Citadel controlla ogni partizione mentre la estrae, poi la
+   release compare nell'elenco (funziona anche copiare la cartella in `data/os/<release>/` sul
+   server). Premi *Crea l'archivio base*: `base-<release>.lvsimg` (circa 1,6 GB) è uguale
    per tutti i tablet e si scarica una volta per PC. Mentre una creazione è in corso, la sua riga mostra il passo, una
    barra, la percentuale e il tempo che manca (anche nella scheda del browser); *Avvisami
    quando è pronta* chiede al browser una notifica alla fine.

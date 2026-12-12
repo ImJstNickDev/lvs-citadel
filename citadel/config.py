@@ -36,6 +36,10 @@ class Config:
     def builds_dir(self) -> Path:      # generated .lvsimg archives
         return self.data_dir / "builds"
 
+    @property
+    def staging_dir(self) -> Path:     # OS release packages while they upload or download
+        return self.data_dir / "staging"
+
 
 def load() -> Config:
     return Config(

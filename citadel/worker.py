@@ -11,7 +11,7 @@ import time
 
 from citadel import backup, db, readiness
 from citadel.config import Config
-from citadel.imaging import builder
+from citadel.imaging import builder, importer
 
 log = logging.getLogger("citadel.worker")
 POLL_SECONDS = 2
@@ -29,7 +29,8 @@ class Worker:
         self.beat = 0.0                   # time.time() of the last loop
         self.building: int | None = None  # id of the build running now
         self.build_since = 0.0
-        self.progress = None              # builder.Progress of the build running now
+        self.progress = None              # builder.Progress of the build or import running now
+        self.importing: int | None = None # id of the release import running now
 
     # ---- lifecycle ----
     def start(self) -> "Worker":
@@ -57,10 +58,14 @@ class Worker:
         p = self.progress
         return p.snapshot() if p is not None and self.building == build_id else None
 
+    def import_progress_of(self, import_id: int) -> dict | None:
+        p = self.progress
+        return p.snapshot() if p is not None and self.importing == import_id else None
+
     def health(self) -> dict:
         alive = bool(self.thread and self.thread.is_alive())
         now = time.time()
-        stalled = alive and self.building is None and now - self.beat > STALL_SECONDS
+        stalled = alive and self.building is None and self.importing is None and now - self.beat > STALL_SECONDS
         return {"ok": alive and not stalled, "alive": alive, "stalled": stalled, "beat": int(self.beat),
                 "building": self.building, "build_since": int(self.build_since), "started": int(self.started)}
 
@@ -70,6 +75,7 @@ class Worker:
         conn = db.connect(cfg.db_path)
         inode = os.stat(cfg.db_path).st_ino
         builder.fail_interrupted(conn)
+        importer.fail_interrupted(conn)
         self.started = self.started or time.time()
         log.info("worker started")
         next_check = 0.0
@@ -93,13 +99,23 @@ class Worker:
                             log.info("nightly backup: %s", backup.run_nightly(cfg, conn).name)
                         except Exception:
                             log.exception("nightly backup failed")
+                    importer.drop_stale(cfg, conn)
                     if readiness.probe_due(conn, cfg):
                         r = readiness.probe_now(conn, cfg)
                         if not r["ok"] and r["reason"] != "skipped":
                             log.warning("public URL %s not reachable: %s", r["url"], r["reason"])
                 row = builder.claim_next(conn)
                 if row is None:
-                    self.stop.wait(POLL_SECONDS)
+                    imp = importer.claim_next(conn)
+                    if imp is None:
+                        self.stop.wait(POLL_SECONDS)
+                        continue
+                    log.info("release import %s (%s) started", imp["id"], imp["source"])
+                    self.importing = imp["id"]
+                    try:
+                        importer.run(cfg, conn, imp, on_progress=lambda p: setattr(self, "progress", p))
+                    finally:
+                        self.importing, self.progress = None, None
                     continue
                 log.info("build %s (%s %s) started", row["id"], row["kind"], row["license"] or row["release"])
                 self.building, self.build_since = row["id"], time.time()

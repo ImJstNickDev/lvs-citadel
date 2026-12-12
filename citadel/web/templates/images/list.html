@@ -28,9 +28,61 @@
 </section>
 
 <section class="tabpanel" data-panel="releases">
+  {% if user.role == 'owner' %}
+  <section class="card release-add" id="release-add" data-csrf="{{ csrf }}"
+           data-t-of="{{ t('release.upload_of', done='{done}', total='{total}') }}" data-t-speed="{{ t('release.upload_speed', speed='{speed}') }}"
+           data-t-eta="{{ t('build.eta', time='{time}') }}" data-t-not-zip="{{ t('release.not_zip') }}" data-t-failed="{{ t('release.upload_failed') }}"
+           data-t-resumed="{{ t('release.upload_resumed', done='{done}') }}" data-t-checking="{{ t('release.upload_finishing') }}">
+    <h2>{{ icon('upload') }} {{ t('release.add') }}</h2>
+    <p class="muted small">{{ t('release.add_help') }}</p>
+    <div class="release-ways">
+      <div class="release-drop" data-release-drop tabindex="0" role="button" aria-label="{{ t('release.pick') }}">
+        <span class="rd-ico">{{ icon('upload') }}</span>
+        <strong>{{ t('release.drop') }}</strong>
+        <span class="muted small">{{ t('release.drop_sub') }}</span>
+        <input type="file" accept=".zip,application/zip" data-release-file hidden>
+      </div>
+      <form method="post" action="/images/releases/fetch" class="stack release-url">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>{{ t('release.url') }}
+          <input type="url" name="url" required pattern="https://.+" placeholder="https://…/lvsos-2026.12.9.zip" autocomplete="off"></label>
+        <label>{{ t('release.sha') }} <span class="muted small">{{ t('common.optional') }}</span>
+          <input type="text" name="sha256" pattern="[0-9a-fA-F]{64}" maxlength="64" class="mono" autocomplete="off" spellcheck="false"></label>
+        <div class="form-foot"><button type="submit" class="secondary small">{{ icon('download') }} {{ t('release.fetch') }}</button></div>
+      </form>
+    </div>
+    <div class="upload-live" data-upload-live hidden>
+      <div class="ul-head"><strong class="mono" data-ul-name></strong>
+        <button type="button" class="link small" data-ul-cancel>{{ t('common.cancel') }}</button></div>
+      <progress max="1000" value="0"></progress>
+      <span class="build-live-text"><span data-ul-of></span><span class="mono" data-ul-pct></span><span class="muted" data-ul-speed></span><span class="muted" data-ul-eta></span></span>
+    </div>
+    {% if imports %}
+    <h3>{{ t('release.imports') }}</h3>
+    <ul class="builds imports">
+      {% for r in imports %}
+      <li>
+        <div class="b-main">
+          <span class="b-title"><span class="mono">{{ r.release or r.filename or '—' }}</span>
+            <span class="badge{{ ' ok' if r.state == 'done' else ' danger' if r.state == 'failed' else '' }}">{{ t('release.state_' ~ r.state) }}</span></span>
+          <span class="b-meta">#{{ r.id }} · {{ r.created_at | ts }} · {{ r.created_by or '' }} · {{ t('release.source_' ~ r.source) }}{% if r.bytes %} · {{ r.bytes | size }}{% endif %}</span>
+          {% if r.state == 'uploading' %}<span class="warn-text small">{{ t('release.upload_paused', done=(import_received.get(r.id, 0) | size), total=(r.bytes | size)) }}</span>{% endif %}
+          {% if r.state == 'failed' and r.error %}<span class="danger-text small">{{ r.error }}</span>{% endif %}
+          {% set b = {'row': r} %}{% set live_url = '/images/releases/imports/%d/state' % r.id %}{% include "_build_live.html" %}
+        </div>
+        <div class="b-act">{% if r.state != 'running' %}
+          <form method="post" action="/images/releases/imports/{{ r.id }}/delete" class="inline"{% if r.state in ('uploading', 'queued') %} data-confirm="{{ t('release.confirm_cancel') }}" data-confirm-ok="{{ t('common.delete') }}" data-danger{% endif %}>
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="icon-btn" aria-label="{{ t('common.delete') }}" title="{{ t('common.delete') }}">{{ icon('trash') }}</button>
+          </form>{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  {% endif %}
   <section class="card">
     {% if releases %}
-    <div class="table-wrap">
     <div class="table-wrap"><table class="table">
       <thead><tr><th>{{ t('image.release') }}</th><th>{{ t('image.device') }}</th><th>{{ t('image.partitions') }}</th><th>{{ t('image.base_archive') }}</th><th></th></tr></thead>
       <tbody>
@@ -49,7 +101,6 @@
       {% endfor %}
       </tbody>
     </table></div>
-    </div>
     {% else %}
     <div class="empty">{{ icon('layers') }}<p>{{ t('image.no_releases') }}</p></div>
     {% endif %}
@@ -73,3 +124,4 @@
   </section>
 </section>
 {% endblock %}
+{% block scripts %}{% if user.role == 'owner' %}<script src="/static/releases.js?v={{ asset_v }}"></script>{% endif %}{% endblock %}

@@ -1,7 +1,9 @@
 """OS releases, image builds, `.lvsimg` downloads and the APK catalogue (Owner and Admins)."""
 import hashlib
 import json
+import re
 import secrets
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
@@ -9,7 +11,7 @@ from starlette.datastructures import UploadFile
 
 from citadel import __version__, db, licenses
 from citadel.i18n import known_error, translator
-from citadel.imaging import builder, catalog, wallpaper
+from citadel.imaging import builder, catalog, importer, wallpaper
 from citadel.protocol import license_id
 from citadel.web import deps
 
@@ -55,8 +57,12 @@ async def images(request: Request):
         spec, branding_error = wallpaper.load(cfg.branding_dir), None
     except wallpaper.BrandingError as e:
         spec, branding_error = None, str(e)
+    imports = deps.conn(request).execute("SELECT * FROM imports ORDER BY id DESC LIMIT 8").fetchall()
     return deps.render(request, "images/list.html", releases=rels, bases=bases, recent=recent, branding=spec,
-                       branding_error=branding_error,
+                       branding_error=branding_error, imports=imports,
+                       import_received={r["id"]: importer.received(cfg, r["id"]) for r in imports
+                                        if r["state"] == "uploading"},
+                       error=request.query_params.get("error"),
                        notice=request.query_params.get("notice"))
 
 
@@ -71,6 +77,142 @@ async def queue_base(request: Request, release: str):
     builder.queue(c, "base", rel.name, me["username"])
     db.audit(c, "image.base_queued", user=me, target=rel.name, ip=deps.client_ip(request))
     return RedirectResponse("/images?notice=image.queued", status_code=303)
+
+
+# --- OS releases from the panel (Owner) -------------------------------------------------
+
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+@router.post("/images/releases/uploads")
+async def upload_start(request: Request):
+    """Starts (or resumes) the upload of a release package: {name, size} → {id, offset, chunk}."""
+    me = deps.owner(request)
+    deps.check_csrf_header(request)
+    try:
+        body = await request.json()
+        name, size = str(body.get("name") or "")[:200], int(body.get("size") or 0)
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(status_code=400) from None
+    if not name.lower().endswith(".zip") or not 0 < size <= importer.PACKAGE_MAX:
+        return JSONResponse({"error": "release.upload_invalid"}, status_code=400)
+    cfg, c = _cfg(request), deps.conn(request)
+    row = importer.resumable(c, name, size)
+    if row is not None:
+        iid = row["id"]
+    else:
+        iid = importer.start_upload(cfg, c, name, size, me["username"])
+        db.audit(c, "release.upload_started", user=me, target=name, detail=f"import {iid}, {size} bytes",
+                 ip=deps.client_ip(request))
+    return JSONResponse({"id": iid, "offset": importer.received(cfg, iid), "chunk": importer.CHUNK_MAX})
+
+
+def _uploading(request: Request, import_id: int):
+    row = deps.conn(request).execute("SELECT * FROM imports WHERE id = ?", (import_id,)).fetchone()
+    if row is None or row["source"] != "upload":
+        raise HTTPException(status_code=404)
+    if row["state"] != "uploading":
+        raise HTTPException(status_code=409)
+    return row
+
+
+@router.put("/images/releases/uploads/{import_id}")
+async def upload_chunk(request: Request, import_id: int, offset: int):
+    """Appends one piece at offset (the size received so far); answers the new size."""
+    deps.owner(request)
+    deps.check_csrf_header(request)
+    row = _uploading(request, import_id)
+    cfg = _cfg(request)
+    path = importer.staging_file(cfg, import_id)
+    have = importer.received(cfg, import_id)
+    if offset != have:
+        return JSONResponse({"offset": have}, status_code=409)        # the browser resends from there
+    n = 0
+    with open(path, "ab") as f:
+        async for chunk in request.stream():
+            n += len(chunk)
+            if n > importer.CHUNK_MAX or have + n > row["bytes"]:
+                f.truncate(have)
+                raise HTTPException(status_code=413)
+            f.write(chunk)
+    deps.conn(request).execute("UPDATE imports SET received = ? WHERE id = ?", (have + n, import_id))
+    return JSONResponse({"offset": have + n})
+
+
+@router.post("/images/releases/uploads/{import_id}/finish")
+async def upload_finish(request: Request, import_id: int):
+    me = deps.owner(request)
+    deps.check_csrf_header(request)
+    row = _uploading(request, import_id)
+    if importer.received(_cfg(request), import_id) != row["bytes"]:
+        return JSONResponse({"error": "release.upload_incomplete"}, status_code=409)
+    c = deps.conn(request)
+    c.execute("UPDATE imports SET state = 'queued' WHERE id = ?", (import_id,))
+    db.audit(c, "release.upload_done", user=me, target=row["filename"], detail=f"import {import_id}",
+             ip=deps.client_ip(request))
+    return JSONResponse({"id": import_id, "state": "queued"})
+
+
+@router.post("/images/releases/fetch")
+async def release_fetch(request: Request):
+    """Queues the download of a release package from an HTTPS URL (optionally with its SHA-256)."""
+    me = deps.owner(request)
+    data = await deps.form(request)
+    url = (data.get("url") or "").strip()
+    sha = (data.get("sha256") or "").strip().lower()
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or len(url) > 2000 or any(ord(ch) < 33 for ch in url):
+        return RedirectResponse("/images?error=release.url_invalid#releases", status_code=303)
+    if sha and not SHA_RE.match(sha):
+        return RedirectResponse("/images?error=release.sha_invalid#releases", status_code=303)
+    c = deps.conn(request)
+    cur = c.execute("INSERT INTO imports (source, url, expect_sha256, filename, state, created_at, created_by) "
+                    "VALUES ('url', ?, ?, ?, 'queued', ?, ?)",
+                    (url, sha or None, parts.path.rsplit("/", 1)[-1][:200] or parts.hostname, db.now(), me["username"]))
+    db.audit(c, "release.fetch_queued", user=me, target=parts.hostname, detail=f"import {cur.lastrowid}: {url[:300]}",
+             ip=deps.client_ip(request))
+    return RedirectResponse("/images?notice=release.fetch_queued#releases", status_code=303)
+
+
+@router.post("/images/releases/imports/{import_id}/delete")
+async def import_delete(request: Request, import_id: int):
+    """Forgets an import that is not running (cancels an upload, clears a failed one)."""
+    me = deps.owner(request)
+    await deps.form(request)
+    c = deps.conn(request)
+    row = c.execute("SELECT * FROM imports WHERE id = ?", (import_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404)
+    if row["state"] == "running":
+        return RedirectResponse("/images?error=release.import_running#releases", status_code=303)
+    importer.staging_file(_cfg(request), import_id).unlink(missing_ok=True)
+    c.execute("DELETE FROM imports WHERE id = ?", (import_id,))
+    db.audit(c, "release.import_deleted", user=me, target=row["filename"] or "", detail=f"import {import_id}",
+             ip=deps.client_ip(request))
+    return RedirectResponse("/images#releases", status_code=303)
+
+
+@router.get("/images/releases/imports/{import_id}/state")
+async def import_state(request: Request, import_id: int):
+    deps.user(request)
+    row = deps.conn(request).execute("SELECT * FROM imports WHERE id = ?", (import_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404)
+    t = translator(deps.locale(request))
+    out = {"id": row["id"], "state": row["state"], "name": row["release"] or row["filename"] or ""}
+    if row["state"] == "queued":
+        out["label"] = t("release.import_queued")
+    elif row["state"] == "running":
+        worker = getattr(request.app.state, "worker", None)
+        snap = worker.import_progress_of(import_id) if worker else None
+        if snap:
+            out.update(snap)
+            out["label"] = t(f"build.phase_{snap['phase']}") + (f" · {snap['detail']}" if snap["detail"] else "")
+        else:
+            out["label"] = t("build.phase_start")
+    elif row["state"] == "failed":
+        out["error"] = row["error"]
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/branding/{kind}.png")

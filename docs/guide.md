@@ -56,8 +56,12 @@ is fixed; when everything passes it shrinks to one line.
 
 ## 3. Preparing images
 
-1. **LvOS release.** Copy the release folder (partition images and `release.json`) into
-   `data/os/<release>/` on the server. It appears under **Images → OS releases**. Press
+1. **LvOS release.** You receive it as a package, `lvsos-<release>.zip` (made from the
+   release folder with `citadel pack-release <folder>`). Under **Images → OS releases → Add an
+   OS release** (Owner) drop it on the page, or paste the address it can be downloaded from.
+   The upload goes in pieces and resumes if interrupted: choose the same file again. Citadel
+   checks every partition while it extracts it, then the release appears in the list
+   (copying the folder into `data/os/<release>/` on the server works too). Press
    *Build base archive*: `base-<release>.lvsimg` (about 1.6 GB) is the same for every tablet
    and is downloaded once per PC. While a build runs, its row shows the step, a bar, the percentage and
    the time left (the browser tab too); *Notify me when it is ready* asks the browser for a

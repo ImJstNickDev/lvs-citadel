@@ -15,7 +15,12 @@ def main() -> None:
     b.add_argument("--verify", metavar="FILE", help="only check that FILE opens (asks for its passphrase)")
     r = sub.add_parser("restore", help="replace this instance's data with a backup (stop Citadel first)")
     r.add_argument("file")
+    k = sub.add_parser("pack-release", help="zip a release folder (release.json + images) for Images → Add an OS release")
+    k.add_argument("folder")
+    k.add_argument("-o", "--out", help="the package to write (default: lvsos-<release>.zip in the current folder)")
     args = parser.parse_args()
+    if args.command == "pack-release":
+        raise SystemExit(_pack_cli(args))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = config.load()
     if args.command == "web":
@@ -28,6 +33,25 @@ def main() -> None:
         run(cfg)
     else:
         raise SystemExit(_backup_cli(cfg, args))
+
+
+def _pack_cli(args) -> int:
+    """`citadel pack-release FOLDER [-o OUT]`: needs no instance, only the folder."""
+    import json
+    from pathlib import Path
+
+    from citadel.imaging import importer
+    folder = Path(args.folder)
+    try:
+        meta = json.loads((folder / "release.json").read_text())
+        out = Path(args.out or f"lvsos-{meta['release']}.zip")
+        print(f"Packing release {meta['release']} into {out} …", flush=True)
+        importer.pack(folder, out)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"error: {e}")
+        return 1
+    print(f"{out}: {out.stat().st_size // 2**20} MB. Upload it under Images → OS releases → Add an OS release.")
+    return 0
 
 
 def _backup_cli(cfg, args) -> int:

@@ -169,11 +169,15 @@ activate a license again (after a reset or on a replacement tablet), issue a new
 
 ### Images and apps
 
-1. **OS release.** Put the release folder (partition images + `release.json`, see
+1. **OS release.** A release is a folder of partition images + `release.json` (see
    [docs/protocol.md](docs/protocol.md#image-archives-lvsimg) and
-   [docs/design.md](docs/design.md#9-images-and-installer)) under `data/os/<release>/`. It
-   appears under *Images*; *Build base archive* makes `base-<release>.lvsimg`, the same for
-   every tablet.
+   [docs/design.md](docs/design.md#9-images-and-installer)). Zip it with
+   `citadel pack-release <folder>` and add it under *Images → OS releases → Add an OS release*
+   (Owner): dropped in the page, uploaded in resumable pieces of up to 16 MB (fine behind proxies with a
+   request size limit), or downloaded by Citadel from an HTTPS URL, with an optional SHA-256.
+   Citadel checks every partition's hash while it extracts it and never replaces an existing
+   release. Copying the folder into `data/os/<release>/` still works. *Build base archive*
+   makes `base-<release>.lvsimg`, the same for every tablet.
 2. **Apps.** Upload APKs under *Apps*: LVS Sentinel (required) and any app to preinstall. The
    newest version of each package is used.
 3. **Wallpapers** (optional). `data/branding/branding.json` with a Home and a lock-screen

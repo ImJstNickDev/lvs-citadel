@@ -217,6 +217,26 @@ MIGRATIONS = [
     UPDATE sessions SET sid = lower(hex(randomblob(9))), last_seen = created_at;
     CREATE UNIQUE INDEX sessions_sid ON sessions (sid);
     """,
+    # 14: OS releases added from the panel (uploaded in pieces, or downloaded from a URL)
+    """
+    CREATE TABLE imports (
+        id INTEGER PRIMARY KEY,
+        source TEXT NOT NULL CHECK (source IN ('upload', 'url')),
+        url TEXT,
+        expect_sha256 TEXT,
+        filename TEXT,
+        bytes INTEGER,
+        received INTEGER NOT NULL DEFAULT 0,
+        release TEXT,
+        state TEXT NOT NULL DEFAULT 'uploading'
+            CHECK (state IN ('uploading', 'queued', 'running', 'done', 'failed')),
+        error TEXT,
+        created_at INTEGER NOT NULL,
+        created_by TEXT,
+        started_at INTEGER,
+        finished_at INTEGER
+    );
+    """,
 ]
 
 

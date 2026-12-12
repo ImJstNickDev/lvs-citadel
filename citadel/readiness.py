@@ -126,16 +126,16 @@ def checks(app, conn) -> list[dict]:
     rels = catalog.releases(cfg.os_dir)
     good = [r for r in rels if not r.problem]
     if not good:
-        out.append({"key": "release", "level": "fail", "state": "none", "url": "/images", "args": {}})
+        out.append({"key": "release", "level": "fail", "state": "none", "url": "/images#releases", "args": {}})
     else:
         newest = good[0]
         bad = [r.name for r in rels if r.problem]
         out.append({"key": "release", "level": "warn" if bad else "ok", "state": "problem" if bad else "ok",
-                    "url": "/images", "args": {"release": newest.name, "bad": ", ".join(bad)}})
+                    "url": "/images#releases", "args": {"release": newest.name, "bad": ", ".join(bad)}})
         base = conn.execute("SELECT 1 FROM builds WHERE kind = 'base' AND release = ? AND state = 'done' LIMIT 1",
                             (newest.name,)).fetchone()
         out.append({"key": "base", "level": "ok" if base else "warn", "state": "ok" if base else "missing",
-                    "url": "/images", "args": {"release": newest.name}})
+                    "url": "/images#releases", "args": {"release": newest.name}})
 
     sentinel = catalog.latest(catalog.apps(cfg.apps_dir)).get(catalog.SENTINEL)
     out.append({"key": "sentinel", "level": "ok" if sentinel else "fail", "state": "ok" if sentinel else "missing",
@@ -144,9 +144,9 @@ def checks(app, conn) -> list[dict]:
     try:
         spec = wallpaper.load(cfg.branding_dir)
         out.append({"key": "branding", "level": "ok" if spec else "warn", "state": "ok" if spec else "missing",
-                    "url": "/images", "args": {}})
+                    "url": "/images#branding", "args": {}})
     except wallpaper.BrandingError as e:
-        out.append({"key": "branding", "level": "fail", "state": "invalid", "url": "/images",
+        out.append({"key": "branding", "level": "fail", "state": "invalid", "url": "/images#branding",
                     "args": {"error": str(e)}})
 
     out.append(_backup_check(conn))
