@@ -142,11 +142,12 @@ def citadel_url(cfg: Config, conn: sqlite3.Connection) -> str:
     return db.get_setting(conn, "public_url", cfg.public_url)
 
 
-def document(cfg: Config, conn: sqlite3.Connection, number: int) -> dict:
+def document(cfg: Config, conn: sqlite3.Connection, number: int, build: dict | None = None) -> dict:
     """`lvs.json`, written into the device image under /system/product/etc/lvs/.
 
     The license payload is signed by the instance key; Sentinel checks that the key in
-    the file matches the payload's fingerprint and that the signature is valid.
+    the file matches the payload's fingerprint and that the signature is valid. In an image,
+    `image` names the build, so Citadel knows exactly which image each tablet runs.
     """
     payload = {
         "t": "license", "v": 1,
@@ -156,4 +157,6 @@ def document(cfg: Config, conn: sqlite3.Connection, number: int) -> dict:
         "url": citadel_url(cfg, conn),
         "issued": db.now(),
     }
+    if build:                     # the image it ships in (since 0.5): {"id", "release"}, reported by Sentinel
+        payload["image"] = build
     return {"v": 1, "instance_key": b64u(public_spki(cfg.keys_dir)), "license": sign(cfg.keys_dir, payload)}

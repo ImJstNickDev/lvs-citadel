@@ -1,3 +1,4 @@
+{% from "_icons.html" import icon %}
 <table class="table">
   <thead><tr><th>#</th>{% if show_license %}<th>{{ t('license.number') }}</th>{% endif %}<th>{{ t('common.status') }}</th><th>{{ t('image.release') }}</th><th>{{ t('image.contents') }}</th><th>{{ t('common.created') }}</th><th></th></tr></thead>
   <tbody>
@@ -5,7 +6,7 @@
   <tr>
     <td class="mono">{{ b.row.id }}</td>
     {% if show_license %}<td class="mono"><a href="/licenses/{{ b.row.license }}">{{ '%04d' % b.row.license }}</a></td>{% endif %}
-    <td>{% include "_build_state.html" %}</td>
+    <td>{% include "_build_state.html" %}{% if on_tablets and b.row.id in on_tablets %} <span class="badge info on-tablet" title="{{ t('image.on_tablet_exact' if on_tablets[b.row.id] else 'image.on_tablet_probable') }}">{{ icon('tablet') }} {{ t('image.on_tablet') }}</span>{% endif %}</td>
     <td class="mono small">{{ b.row.release }}</td>
     <td class="small">{% if b.row.state == 'done' %}<a href="/builds/{{ b.row.id }}/download" class="mono" title="system sha256 {{ b.row.target_sha256 }}">{{ b.name }}</a> <span class="muted">{{ b.row.bytes | size }}</span><br>{% elif b.row.error %}<span class="danger-text">{{ b.row.error | errtext(t) }}</span><br>{% endif %}{% include "_build_live.html" %}
       <span class="muted">Sentinel {{ b.sentinel or "?" }} · <span class="has-tip" title="{{ b.apps | join(' · ') }}">{{ t('image.n_apps', n=b.apps | length) }}</span></span></td>

@@ -216,7 +216,9 @@ def test_license_image_end_to_end(cfg, owner_client, tmp_path):
     assert sparse.sha256_file(out) == m["system_sha256"] == build["target_sha256"]
     ext4.fsck(out)
     doc = json.loads(ext4.read(out, "/system/product/etc/lvs/lvs.json"))
-    assert json.loads(unb64u(doc["license"]["p"]))["license"] == "0001"
+    signed = json.loads(unb64u(doc["license"]["p"]))
+    assert signed["license"] == "0001"
+    assert signed["image"] == {"id": build["id"], "release": build["release"]}     # reported back by Sentinel
     profile = json.loads(ext4.read(out, "/system/product/etc/lvs/profile.json"))
     assert profile["device_name"] == "LVS Tablet {license}"
     assert profile["wallpaper"] == {"home": "/product/media/lvs/wallpaper.png"}

@@ -11,7 +11,7 @@ from starlette.datastructures import UploadFile
 
 from citadel import __version__, db, licenses
 from citadel.i18n import known_error, translator
-from citadel.imaging import builder, catalog, importer, wallpaper
+from citadel.imaging import builder, catalog, importer, inventory, wallpaper
 from citadel.protocol import license_id
 from citadel.web import deps
 
@@ -69,9 +69,12 @@ async def images(request: Request):
                 w, h = 0, 0
             layers[kind] = {**layer, "w": w, "h": h, "hex": wallpaper.hex_color(layer.get("fill"))}
     numbers = [r[0] for r in deps.conn(request).execute("SELECT number FROM licenses ORDER BY number LIMIT 500")]
+    on_tablets = {v["build"]: v["exact"] for v in inventory.installed_all(deps.conn(request)).values() if v["build"]}
+    cleanup = inventory.plan(cfg, deps.conn(request))
     return deps.render(request, "images/list.html", releases=rels, bases=bases, recent=recent, branding=spec,
                        branding_error=branding_error, imports=imports, layers=layers,
-                       font=edit.get("font"), preview_numbers=numbers or [1],
+                       font=edit.get("font"), preview_numbers=numbers or [1], on_tablets=on_tablets,
+                       cleanup=cleanup, notice_args=_cleaned_args(request),
                        import_received={r["id"]: importer.received(cfg, r["id"]) for r in imports
                                         if r["state"] == "uploading"},
                        error=request.query_params.get("error"),
@@ -367,7 +370,13 @@ def license_context(request: Request, number: int) -> dict:
     chosen = {a.split(":", 1)[0] for a in json.loads(last["apps"])} if last else set(latest)
     url = licenses.citadel_url(cfg, deps.conn(request))
     rels = [r for r in catalog.releases(cfg.os_dir) if not r.problem]
-    return {"img_releases": rels, "img_dev": {r.name for r in rels if r.variant == "dev"},
+    lic = licenses.get(deps.conn(request), number)
+    on_tablet = inventory.installed(deps.conn(request), lic) if lic else None
+    newest = next((b for b in builds if b["row"]["state"] == "done"), None)
+    return {"img_on_tablet": on_tablet,
+            "img_newer": newest if newest and on_tablet and on_tablet["build"] != newest["row"]["id"]
+            and (on_tablet["build"] or 0) < newest["row"]["id"] else None,
+            "img_releases": rels, "img_dev": {r.name for r in rels if r.variant == "dev"},
             "img_url": url, "img_local": licenses.local_url(url),
             "img_apps": sorted(latest.values(), key=lambda a: a.package), "img_sentinel": sentinel,
             "img_builds": builds, "img_chosen": chosen,
@@ -501,6 +510,23 @@ async def delete_build(request: Request, build_id: int):
     c.execute("DELETE FROM builds WHERE id = ?", (build_id,))
     db.audit(c, "image.deleted", user=me, target=_target(row), detail=f"build {build_id}", ip=deps.client_ip(request))
     return RedirectResponse(f"/licenses/{row['license']}" if row["license"] else "/images", status_code=303)
+
+
+def _cleaned_args(request: Request) -> dict:
+    q = request.query_params
+    try:
+        return {"n": int(q.get("n", 0)), "size": deps.templates.env.filters["size"](int(q.get("freed", 0)))}
+    except ValueError:
+        return {"n": 0, "size": "0 B"}
+
+
+@router.post("/images/cleanup")
+async def cleanup(request: Request):
+    """Removes old device images, failed builds and unused base archives (inventory.plan)."""
+    me = deps.owner(request)
+    await deps.form(request)
+    n, freed = inventory.clean(_cfg(request), deps.conn(request), me, deps.client_ip(request))
+    return RedirectResponse(f"/images?notice=image.cleaned&n={n}&freed={freed}#builds", status_code=303)
 
 
 # --- apps ------------------------------------------------------------------------------

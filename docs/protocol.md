@@ -36,6 +36,9 @@ page for development):
 
 License payload: `{"t": "license", "v": 1, "license": "0001", "instance": "<fingerprint>",
 "name": "<instance name>", "url": "https://citadel.example.com", "issued": <unix time>}`.
+Images built by Citadel 0.5 or later add `"image": {"id": <build number>, "release": "<release>"}`;
+Sentinel 0.11 reports `image.id` as `image_build` in its status, so the panel shows exactly
+which image each tablet runs (before that, it infers it from the release in `build`).
 
 Sentinel accepts the file only if `sha256(instance_key) == instance` and the signature
 verifies. The `instance_key` becomes the trust anchor for everything that follows; the
@@ -101,7 +104,8 @@ The device key replaces any previous one: a re-activated license locks out the o
             "maintenance_until": 0, "maintenance_id": 0, "pin_set": true}}
 ```
 
-Unknown fields and wrong types are dropped. `200` → `{"state": <envelope>}` with payload
+Optional fields: `image_build` (the build number from `lvs.json`), and the ones listed in
+`STATUS_FIELDS` in `citadel/web/routes_api.py`. Unknown fields and wrong types are dropped. `200` → `{"state": <envelope>}` with payload
 `{"t": "state", "license", "instance", "state": "active" | "revoked", "seq", "req",
 "interval", "commands": [], "issued"}`.
 

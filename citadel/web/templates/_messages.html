@@ -1,2 +1,2 @@
 {% if error %}<p class="msg err" role="alert">{{ t(error) }}</p>{% endif %}
-{% if notice %}<p class="msg ok" role="status">{{ t(notice) }}</p>{% endif %}
+{% if notice %}<p class="msg ok" role="status">{{ t(notice, **(notice_args or {})) }}</p>{% endif %}

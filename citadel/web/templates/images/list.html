@@ -18,6 +18,39 @@
 </nav>
 
 <section class="tabpanel" data-panel="builds">
+  {% if cleanup.remove or user.role == 'owner' %}
+  <section class="card cleanup" id="cleanup">
+    <div class="cleanup-head">
+      <div>
+        <h2>{{ icon('trash') }} {{ t('image.cleanup') }}</h2>
+        <p class="muted small">{{ t('image.cleanup_help') }}</p>
+      </div>
+      <div class="cleanup-stats">
+        <span><strong>{{ cleanup.bytes | size if cleanup.remove else '0 B' }}</strong><small>{{ t('image.cleanup_free') }}</small></span>
+        <span><strong>{{ cleanup.kept_bytes | size if cleanup.kept_bytes else '0 B' }}</strong><small>{{ t('image.cleanup_kept') }}</small></span>
+      </div>
+    </div>
+    {% if cleanup.remove %}
+    <ul class="cleanup-list">
+      {% for i in cleanup.remove[:12] %}
+      <li><span class="mono">#{{ i.row.id }}</span>
+        <span>{% if i.row.license %}<a href="/licenses/{{ i.row.license }}" class="mono">{{ '%04d' % i.row.license }}</a>{% else %}{{ t('image.base_archive') }}{% endif %} · <span class="mono">{{ i.row.release }}</span></span>
+        <span class="muted small">{{ t('image.why_' ~ i.why) }}</span>
+        <span class="mono small">{{ i.bytes | size if i.bytes else '—' }}</span></li>
+      {% endfor %}
+      {% if cleanup.remove | length > 12 %}<li class="muted small">{{ t('image.cleanup_more', n=cleanup.remove | length - 12) }}</li>{% endif %}
+    </ul>
+    {% if user.role == 'owner' %}
+    <form method="post" action="/images/cleanup" class="form-foot" data-confirm="{{ t('image.cleanup_confirm', n=cleanup.remove | length, size=cleanup.bytes | size) }}" data-confirm-ok="{{ t('image.cleanup_go', size=cleanup.bytes | size) }}" data-danger>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="secondary small">{{ icon('trash') }} {{ t('image.cleanup_go', size=cleanup.bytes | size) }}</button>
+    </form>
+    {% endif %}
+    {% else %}
+    <p class="muted small">{{ icon('check') }} {{ t('image.cleanup_nothing') }}</p>
+    {% endif %}
+  </section>
+  {% endif %}
   <section class="card">
     {% if recent %}
     <div class="table-wrap">{% set builds = recent %}{% set show_license = true %}{% include "images/_builds.html" %}</div>

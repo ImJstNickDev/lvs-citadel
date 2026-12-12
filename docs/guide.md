@@ -89,6 +89,17 @@ reach, so Citadel refuses to build one while the URL is on its own machine (`loc
 The chosen apps are part of the system: they cannot be uninstalled from the tablet, but
 they can be updated (§6).
 
+**Which image is on the tablet.** The license's image card says what the tablet runs
+("On the tablet: 2026.12.8 · image #22") and the lists mark that image *on the tablet*.
+Images built by Citadel 0.5 carry their number and Sentinel 0.11 reports it, so the match
+is exact; before that Citadel infers it from the release the tablet reports. When a newer
+image of that license is ready, the card says so.
+
+**Space.** Every image is kept until you remove it. *Images → Recent device images → Space*
+lists what can go: older images of each license (the newest and the one on the tablet are
+kept), failed builds, and base archives no kept image needs (the newest release's is always
+kept). *Free …* (Owner) deletes them after a confirmation; the log keeps the list.
+
 ## 4. Installing a tablet
 
 **You need**: the tablet with its **bootloader unlocked**, a USB cable, a PC with

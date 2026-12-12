@@ -89,6 +89,18 @@ sul suo stesso computer (`localhost`, `127.0.0.1`); solo le release di sviluppo 
 
 Le app scelte fanno parte del sistema: dal tablet non si disinstallano, ma si aggiornano (§6).
 
+**Quale immagine c'è sul tablet.** La scheda dell'immagine nella licenza dice cosa ha il
+tablet ("Sul tablet: 2026.12.8 · immagine #22") e gli elenchi segnano quell'immagine *sul
+tablet*. Le immagini create da Citadel 0.5 portano il loro numero e Sentinel 0.11 lo
+comunica, quindi la corrispondenza è esatta; prima Citadel la deduce dalla release che il
+tablet comunica. Quando è pronta un'immagine più recente di quella licenza, la scheda lo dice.
+
+**Spazio.** Ogni immagine resta finché non la togli. *Immagini → Immagini recenti dei
+dispositivi → Spazio* elenca cosa si può togliere: le immagini più vecchie di ogni licenza
+(si tengono la più recente e quella sul tablet), le build non riuscite e gli archivi base
+che nessuna immagine tenuta usa (quello della release più recente resta sempre). *Libera …*
+(Proprietario) le elimina dopo una conferma; il registro tiene l'elenco.
+
 ## 4. Installare un tablet
 
 **Serve**: il tablet con il **bootloader sbloccato**, un cavo USB, un PC con

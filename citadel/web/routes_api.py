@@ -28,7 +28,7 @@ STATUS_FIELDS = {
     "maintenance_until": int, "maintenance_id": int, "pin_set": bool,
     "kiosk": str, "kiosk_restart": int, "adb_wifi": str, "ip": str, "cmd_last": int,
     "private_dns": str, "private_dns_host": str, "private_dns_active": bool,
-    "brightness": int, "brightness_auto": bool, "volume": int, "screen_timeout": int, "timezone": str, "device_name": str,
+    "image_build": int, "brightness": int, "brightness_auto": bool, "volume": int, "screen_timeout": int, "timezone": str, "device_name": str,
 }
 # One app of the inventory: package, version code and name, label, enabled, system, uninstall blocked.
 APP_FIELDS = {"p": str, "v": int, "n": str, "l": str, "e": bool, "s": bool, "b": bool}

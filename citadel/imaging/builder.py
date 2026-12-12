@@ -313,7 +313,7 @@ def build_license(cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row, on_pr
         progress.start("prepare")
         files: list[ext4.Entry] = [ext4.Entry(SENTINEL_APK, sentinel.path)]
         doc = work / "lvs.json"
-        doc.write_text(json.dumps(licenses.document(cfg, conn, number), indent=1) + "\n")
+        doc.write_text(json.dumps(licenses.document(cfg, conn, number, {"id": row["id"], "release": rel.name}), indent=1) + "\n")
         files.append(ext4.Entry(f"{LVS_ETC}/lvs.json", doc))
         profile = dict(rel.profile or {})
         spec = wallpaper.load(cfg.branding_dir)

@@ -7,6 +7,13 @@
     <p>{{ t('image.local_url_warn', url=img_url or '—') }}{% if user.role == 'owner' %} <a href="/admin/instance">{{ t('image.local_url_fix') }} →</a>{% endif %}</p>
   </div>
   {% endif %}
+  {% set ot = img_on_tablet %}
+  <div class="on-tablet-line">{{ icon('tablet') }}
+    {% if not ot %}<span class="muted">{{ t('image.on_tablet_unknown') }}</span>
+    {% else %}<span>{{ t('image.on_tablet_is') }} <strong class="mono">{{ ot.release }}</strong>{% if ot.build %} · {{ t('image.build_n', n=ot.build) }}{% endif %}</span>
+      <span class="muted small">{{ t('image.on_tablet_exact' if ot.exact else 'image.on_tablet_probable') }}</span>{% endif %}
+  </div>
+  {% if img_newer %}<div class="note info">{{ icon('download') }}<p>{{ t('image.newer_ready', n=img_newer.row.id, release=img_newer.row.release) }} <a href="#install">{{ t('image.newer_how') }} →</a></p></div>{% endif %}
   {% if not img_releases %}
   <p class="muted">{{ t('image.no_releases') }}</p>
   {% elif not img_sentinel %}
@@ -64,7 +71,7 @@
     {% for b in img_builds[:4] %}
     <li>
       <div class="b-main">
-        <span class="b-title"><span class="mono">{{ b.row.release }}</span> {% include "_build_state.html" %}</span>
+        <span class="b-title"><span class="mono">{{ b.row.release }}</span> {% include "_build_state.html" %}{% if ot and ot.build == b.row.id %} <span class="badge info on-tablet">{{ icon('tablet') }} {{ t('image.on_tablet') }}</span>{% endif %}</span>
         <span class="b-meta" title="{{ b.apps | join(' · ') }}">#{{ b.row.id }} · {{ b.row.created_at | ts }}{% if b.row.state == 'done' %} · {{ b.row.bytes | size }}{% endif %} · Sentinel {{ b.sentinel or '?' }} · {{ t('image.n_apps', n=b.apps | length) }}</span>
         {% if b.row.error %}<span class="danger-text small">{{ b.row.error | errtext(t) }}</span>{% endif %}
         {% include "_build_live.html" %}
