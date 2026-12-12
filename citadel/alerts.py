@@ -27,8 +27,9 @@ from citadel.protocol import license_id
 
 log = logging.getLogger("citadel.alerts")
 
-EVENTS = ("tablet_offline", "tablet_online", "build_failed", "backup_failed", "disk_low", "url_unreachable",
-          "activation_failed")
+EVENTS = ("tablet_offline", "tablet_online", "battery_low", "revoked_checkin", "build_failed", "backup_failed",
+          "disk_low", "url_unreachable", "activation_failed")
+BATTERY_LOW = 15
 DEFAULT_OFF = {"tablet_online"}
 OFFLINE_MINUTES = (15, 30, 60, 180, 720, 1440)
 DEFAULT_OFFLINE = 60
@@ -36,9 +37,9 @@ DISK_LOW = 5 * 2**30
 ACTIVATION_BURST = 5           # failed activation attempts in 10 minutes
 TIMEOUT = 15
 KEEP = 200
-PRIORITY = {"tablet_offline": 4, "tablet_online": 2, "build_failed": 3, "backup_failed": 4, "disk_low": 4,
+PRIORITY = {"battery_low": 3, "revoked_checkin": 5, "tablet_offline": 4, "tablet_online": 2, "build_failed": 3, "backup_failed": 4, "disk_low": 4,
             "url_unreachable": 4, "activation_failed": 4, "test": 3}
-TAGS = {"tablet_offline": "red_circle", "tablet_online": "green_circle", "build_failed": "x",
+TAGS = {"battery_low": "battery", "revoked_checkin": "rotating_light", "tablet_offline": "red_circle", "tablet_online": "green_circle", "build_failed": "x",
         "backup_failed": "floppy_disk", "disk_low": "warning", "url_unreachable": "globe_with_meridians",
         "activation_failed": "lock", "test": "bell"}
 
@@ -169,6 +170,23 @@ def pending(cfg: Config, conn: sqlite3.Connection, s: dict) -> list[tuple[str, s
         elif change == "end" and "tablet_online" in on:
             out.append(("tablet_online", t("alert.online_title", tablet=label), t("alert.online_body", name=name),
                         _link(conn, cfg, f"/licenses/{r['number']}")))
+
+    # low battery (online, not charging) and a revoked tablet still in touch
+    for r in conn.execute("SELECT * FROM licenses WHERE activated_at IS NOT NULL").fetchall():
+        lid = license_id(r["number"])
+        label = f"{lid}{' · ' + r['label'] if r['label'] else ''}"
+        link = _link(conn, cfg, f"/licenses/{r['number']}")
+        st = licenses.status(r)
+        online = licenses.is_online(r, every)
+        battery = st.get("battery")
+        low = r["state"] == "active" and online and isinstance(battery, int) and battery < BATTERY_LOW \
+            and not st.get("charging")
+        if _condition(conn, f"battery:{r['number']}", low) == "start" and "battery_low" in on:
+            out.append(("battery_low", t("alert.battery_title", tablet=label), t("alert.battery_body", n=battery), link))
+        seen = r["state"] == "revoked" and bool(r["last_seen"]) and db.now() - r["last_seen"] < 2 * every + 60
+        if _condition(conn, f"revoked:{r['number']}", seen) == "start" and "revoked_checkin" in on:
+            out.append(("revoked_checkin", t("alert.revoked_title", tablet=label), t("alert.revoked_body", ip=r["last_ip"] or "?"),
+                        link))
 
     # failed builds and release imports of the last day, each sent once (noted even while off)
     day = db.now() - 86_400

@@ -263,7 +263,8 @@ Mentre è bloccato contatta Citadel ogni minuto.
 
 *Amministrazione → Avvisi* (Proprietario) invia una notifica tramite [ntfy](https://ntfy.sh)
 quando serve il tuo intervento: un tablet offline da più di un tempo scelto (1 ora di
-default), un'immagine o un'importazione non riuscita, un backup notturno non riuscito, poco
+default), la batteria scarica, un tablet revocato che si fa sentire di nuovo (perso o
+rubato?), un'immagine o un'importazione non riuscita, un backup notturno non riuscito, poco
 spazio su disco, l'indirizzo pubblico che non risponde, molti codici di attivazione
 sbagliati. Sono **spenti di default**: attivali, incolla l'URL dell'argomento (per esempio
 `https://ntfy.sh/` seguito da un nome difficile da indovinare, o un tuo server ntfy) e, per

@@ -257,7 +257,8 @@ contacts Citadel every minute.
 ### Alerts on your phone
 
 *Admin → Alerts* (Owner) sends a notification through [ntfy](https://ntfy.sh) when something
-needs you: a tablet offline for longer than a chosen time (1 hour by default), an image or
+needs you: a tablet offline for longer than a chosen time (1 hour by default), a low
+battery, a revoked tablet that is in touch again (lost or stolen?), an image or
 release import that failed, a failed nightly backup, little disk space, the public address
 not answering, a burst of wrong activation codes. They are **off by default**: turn them on,
 paste the topic's URL (for example `https://ntfy.sh/` followed by a name hard to guess, or

@@ -115,6 +115,14 @@ def test_each_problem_once(cfg, owner_client, ntfy):
             db.audit(conn, "device.activation_failed", target=f"{n:04d}")
         assert alerts.check(cfg, conn) == 1 and "5 failed activations" in ntfy.got[-1]["message"]
 
+        # battery low while online, then a revoked tablet that calls home
+        conn.execute("UPDATE licenses SET last_seen = ?, status = ? WHERE number = ?",
+                     (db.now(), json.dumps({"battery": 9, "charging": False}), n))
+        assert alerts.check(cfg, conn) == 1 and ntfy.got[-1]["title"] == f"Tablet {n:04d} · Reception: battery low"
+        conn.execute("UPDATE licenses SET state = 'revoked', last_ip = '203.0.113.9' WHERE number = ?", (n,))
+        assert alerts.check(cfg, conn) == 1 and ntfy.got[-1]["priority"] == 5 and "203.0.113.9" in ntfy.got[-1]["message"]
+        assert alerts.check(cfg, conn) == 0
+
         # an event turned off is not sent
         save(c, enabled="1", url=ntfy.url, ev_build_failed="")
         conn.execute("INSERT INTO builds (kind, license, release, state, error, created_at, finished_at) "
