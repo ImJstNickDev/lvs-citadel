@@ -8,21 +8,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 )
 
-// findTool looks for an Android platform tool: the flag value, then platform-tools next to
-// this executable, then PATH.
+// findTool looks for an Android platform tool: the flag value, the fastboot chosen in the
+// settings, platform-tools next to this executable, the ones lvs-installer downloaded, PATH.
 func findTool(name, flagValue string) (string, error) {
 	if flagValue != "" {
 		return flagValue, nil
 	}
-	exe := name
-	if runtime.GOOS == "windows" {
-		exe += ".exe"
+	if p := loadPrefs().Fastboot; name == "fastboot" && p != "" {
+		return p, nil
 	}
+	exe := exeName(name)
 	if self, err := os.Executable(); err == nil {
 		for _, dir := range []string{filepath.Dir(self), filepath.Join(filepath.Dir(self), "platform-tools")} {
 			p := filepath.Join(dir, exe)
@@ -31,9 +30,13 @@ func findTool(name, flagValue string) (string, error) {
 			}
 		}
 	}
+	if p := downloadedTool(name); p != "" {
+		return p, nil
+	}
 	p, err := exec.LookPath(name)
 	if err != nil {
-		return "", fmt.Errorf("%s not found: install Android platform-tools or pass --%s", name, name)
+		return "", fmt.Errorf("%s not found: run lvs-installer platform-tools (downloads it from Google) or pass --%s",
+			name, name)
 	}
 	return p, nil
 }

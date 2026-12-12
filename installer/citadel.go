@@ -586,3 +586,47 @@ func reorder(args []string) []string {
 	}
 	return append(flags, rest...)
 }
+
+// activation is what the last screen shows: the QR and typed code of a license, or that its
+// tablet is already activated (a new code is then issued on request).
+type activation struct {
+	License   string `json:"license"`
+	Activated bool   `json:"activated"`
+	Revoked   bool   `json:"revoked"`
+	Code      string `json:"code"`
+	QRText    string `json:"qr_text"`
+	QRSVG     string `json:"qr_svg"`
+}
+
+func (s *session) activation(license string, renew bool) (*activation, error) {
+	method := "GET"
+	if renew {
+		method = "POST"
+	}
+	req, err := http.NewRequest(method, s.URL+"/api/installer/licenses/"+url.PathEscape(license)+"/activation", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.Token)
+	resp, err := apiClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("cannot reach %s: %w", s.URL, err)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 200:
+	case 401:
+		return nil, fmt.Errorf("the sign-in to %s has ended: sign in again", s.URL)
+	case 404:
+		return nil, fmt.Errorf("license %s is not on %s (or this Citadel is older than 0.6)", license, s.URL)
+	case 409:
+		return nil, fmt.Errorf("license %s is revoked: it gets no activation code", license)
+	default:
+		return nil, fmt.Errorf("%s answered HTTP %d", s.URL, resp.StatusCode)
+	}
+	var a activation
+	if err := json.NewDecoder(resp.Body).Decode(&a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}

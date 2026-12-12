@@ -3,7 +3,10 @@
 Flashes an LVS OS image onto a tablet over USB, from the `.lvsimg` archives that LVS Citadel
 builds (*Images* → base archive of the OS release; license page → device image). One static
 binary for Linux, Windows and macOS; it drives Google's `fastboot` (Android platform-tools),
-found next to the binary, in a `platform-tools/` folder beside it, on `PATH` or via `--fastboot`.
+found via `--fastboot`, next to the binary, in a `platform-tools/` folder beside it, in the copy
+`lvs-installer platform-tools` downloads, or on `PATH`. lvs-installer does not ship fastboot:
+`platform-tools` fetches Google's release 37.0.1 (the one the TB-8505F was flashed with) from
+dl.google.com, checks its SHA-256 and keeps fastboot and adb in the installer's data folder.
 
 ```
 lvs-installer check  --base base-2026.12.1.lvsimg --device 0001-1.lvsimg

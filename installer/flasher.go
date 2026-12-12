@@ -5,6 +5,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -114,7 +115,7 @@ type file struct {
 }
 
 // extract unpacks and checks every image; returns them in flashing order.
-func extract(base, dev *Archive, dir string, skip []string, rep Reporter) ([]file, error) {
+func extract(ctx context.Context, base, dev *Archive, dir string, skip []string, rep Reporter) ([]file, error) {
 	rep = reporterOr(rep)
 	prog := func(label string) func(done, total int64) {
 		return func(done, total int64) { rep.Progress(label, done, total) }
@@ -124,14 +125,14 @@ func extract(base, dev *Archive, dir string, skip []string, rep Reporter) ([]fil
 		if slices.Contains(skip, p.Name) {
 			continue
 		}
-		path, err := base.Extract(p.File, dir, p.SHA256, p.Bytes, prog("check "+p.File))
+		path, err := base.ExtractContext(ctx, p.File, dir, p.SHA256, p.Bytes, prog("check "+p.File))
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, file{p.Name, path})
 		if p.Name == "system" && dev != nil {
 			d := dev.Manifest.Delta
-			path, err := dev.Extract(d.File, dir, d.SHA256, d.Bytes, prog("check "+d.File))
+			path, err := dev.ExtractContext(ctx, d.File, dir, d.SHA256, d.Bytes, prog("check "+d.File))
 			if err != nil {
 				return nil, err
 			}
@@ -142,7 +143,8 @@ func extract(base, dev *Archive, dir string, skip []string, rep Reporter) ([]fil
 }
 
 // Write unpacks and checks the images, flashes them, erases data in "new" mode and reboots.
-func Write(fb Fastboot, base, dev *Archive, mode, workdir string, skip []string, rep Reporter) error {
+// Ending ctx stops it: fastboot is killed, and the tablet stays in fastboot mode.
+func Write(ctx context.Context, fb Fastboot, base, dev *Archive, mode, workdir string, skip []string, rep Reporter) error {
 	rep = reporterOr(rep)
 	// next to the base archive by default: /tmp is often in RAM and too small for ~5 GB
 	work := workdir
@@ -155,24 +157,30 @@ func Write(fb Fastboot, base, dev *Archive, mode, workdir string, skip []string,
 	}
 	defer os.RemoveAll(dir)
 	rep.Phase("Checking the images")
-	files, err := extract(base, dev, dir, skip, rep)
+	files, err := extract(ctx, base, dev, dir, skip, rep)
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
 	if err != nil {
 		return fmt.Errorf("%w (images are unpacked to %s: about 5 GB free needed, see --workdir)", err, work)
 	}
 	for _, f := range files {
 		rep.Phase(fmt.Sprintf("Writing %s ← %s", f.partition, f.path[len(dir)+1:]))
-		if err := fb.Stream(rep, f.partition, "-S", "64M", "flash", f.partition, f.path); err != nil {
+		if err := fb.StreamContext(ctx, rep, f.partition, "-S", "64M", "flash", f.partition, f.path); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return fmt.Errorf("%w\nThe tablet is in an intermediate state: run the same command again", err)
 		}
 	}
 	if mode == "new" {
 		rep.Phase("Erasing data (userdata, cache, metadata)")
-		if err := fb.Stream(rep, "", "-w"); err != nil {
+		if err := fb.StreamContext(ctx, rep, "", "-w"); err != nil {
 			return err
 		}
 	}
 	rep.Phase("Restarting the tablet")
-	return fb.Stream(rep, "", "reboot")
+	return fb.StreamContext(ctx, rep, "", "reboot")
 }
 
 // fastboot prints "Sending sparse 'system' 3/27 (65532 KB)" for every chunk
@@ -180,7 +188,13 @@ var sparseRe = regexp.MustCompile(`(?i)(?:sending|writing) sparse '[^']+' (\d+)/
 
 // Stream runs fastboot, passes its output on line by line and turns chunk counters into progress.
 func (f Fastboot) Stream(rep Reporter, label string, a ...string) error {
-	cmd := exec.Command(f.Bin, f.args(a...)...)
+	return f.StreamContext(context.Background(), rep, label, a...)
+}
+
+// StreamContext is Stream that kills fastboot when ctx ends.
+func (f Fastboot) StreamContext(ctx context.Context, rep Reporter, label string, a ...string) error {
+	cmd := exec.CommandContext(ctx, f.Bin, f.args(a...)...)
+	cmd.WaitDelay = 3 * time.Second // once killed, don't wait for children still holding the output
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	if err := cmd.Start(); err != nil {

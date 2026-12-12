@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
@@ -221,6 +222,12 @@ func Pair(base, dev *Archive) error {
 
 // Extract writes an entry to dir and checks its SHA-256 (and size, when known).
 func (a *Archive) Extract(name, dir, wantSHA string, wantBytes int64, progress func(done, total int64)) (string, error) {
+	return a.ExtractContext(context.Background(), name, dir, wantSHA, wantBytes, progress)
+}
+
+// ExtractContext is Extract that stops (and removes the partial file) when ctx ends.
+func (a *Archive) ExtractContext(ctx context.Context, name, dir, wantSHA string, wantBytes int64,
+	progress func(done, total int64)) (string, error) {
 	f := a.entry(name)
 	if f == nil {
 		return "", fmt.Errorf("%s missing from the archive", name)
@@ -244,6 +251,13 @@ func (a *Archive) Extract(name, dir, wantSHA string, wantBytes int64, progress f
 	var done int64
 	buf := make([]byte, 4<<20)
 	for {
+		if err := ctx.Err(); err != nil {
+			w.Close()
+			if out != "" {
+				os.Remove(out)
+			}
+			return "", err
+		}
 		n, rerr := r.Read(buf)
 		if n > 0 {
 			h.Write(buf[:n])

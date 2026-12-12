@@ -12,6 +12,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -52,6 +53,8 @@ func main() {
 		err = cmdImages(os.Args[2:])
 	case "download":
 		err = cmdDownload(os.Args[2:])
+	case "platform-tools":
+		err = cmdPlatformTools(os.Args[2:])
 	case "version", "--version":
 		fmt.Println("lvs-installer", version)
 	case "help", "--help", "-h":
@@ -105,6 +108,10 @@ func usage() {
 
   lvs-installer --tui    (or no arguments) the interactive installer: choose the image,
       sign in and download, the mode, wait for the tablet, write it
+
+  lvs-installer platform-tools
+      download Google's Android platform-tools `+ptVersion+` (fastboot, adb) into the installer's data
+      folder; used when no fastboot is next to the program
 
 Common options: --serial S, --fastboot PATH, --adb PATH
 Flash only:     --skip p1,p2, --workdir DIR (unpacked images, ~5 GB; default: next to --base),
@@ -215,7 +222,7 @@ func cmdCheck(args []string) error {
 		defer dev.Close()
 	}
 	describe(base, dev)
-	if _, err := extract(base, dev, "", nil, nil); err != nil {
+	if _, err := extract(context.Background(), base, dev, "", nil, nil); err != nil {
 		return err
 	}
 	fmt.Println("\nOK: signatures, pairing and every file's SHA-256 are valid.")
@@ -285,7 +292,7 @@ func cmdFlash(args []string) error {
 		}
 	}
 	start := time.Now()
-	if err := Write(fb, base, dev, c.mode, c.workdir, skip, nil); err != nil {
+	if err := Write(context.Background(), fb, base, dev, c.mode, c.workdir, skip, nil); err != nil {
 		return err
 	}
 	fmt.Printf("\nDone in %s. The tablet is restarting.\n", time.Since(start).Round(time.Second))

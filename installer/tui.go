@@ -5,6 +5,7 @@ package main
 // tablet in fastboot mode, confirm, and watch it being written.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -324,7 +325,7 @@ func (m tuiModel) pollDevices() tea.Cmd {
 func (m tuiModel) write() tea.Cmd {
 	fb, base, dev, mode, work, rep := m.fb, m.base, m.dev, m.mode, m.c.workdir, m.rep()
 	fb.Serial = m.tablet.Serial
-	return func() tea.Msg { return workDoneMsg{Write(fb, base, dev, mode, work, nil, rep)} }
+	return func() tea.Msg { return workDoneMsg{Write(context.Background(), fb, base, dev, mode, work, nil, rep)} }
 }
 
 func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
