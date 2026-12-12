@@ -107,7 +107,11 @@ kept). *Free …* (Owner) deletes them after a confirmation; the log keeps the l
 tablet's image, and the license's activation code (printed sheet or the license page).
 
 1. **License.** *Licenses → New license*: a number, a name (for example the room) and notes.
-   The page shows the activation **QR code** and *Print*.
+   The page shows the activation **QR code** and *Print*. For several tablets choose *How
+   many* (up to 100): Citadel takes the first free numbers from the one given and `{n}` in
+   the name becomes 1, 2, 3… ("Room {n}"); then *Print their QR codes* opens a sheet with six
+   codes per A4 page, to cut out. *Licenses → Print codes* does the same with every code not
+   used yet.
 2. **Fastboot.** Tablet off; hold **Volume down + Power**, release Power at the Lenovo logo,
    keep Volume down until the fastboot screen appears. Connect the cable.
 3. **Check** the archives without writing anything (the box on the license page has these

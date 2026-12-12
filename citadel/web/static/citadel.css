@@ -1751,3 +1751,5 @@ label.be-drop { display: flex; flex-direction: column; align-items: center; gap:
 .cell.pending { color: var(--info); }
 .cell.missing, .cell.unknown { color: var(--muted); }
 .matrix-legend { display: flex; gap: 1rem; flex-wrap: wrap; }
+.sheet-cta { margin: -.4rem 0 1rem; }
+.count-field small { min-height: 1.2em; }

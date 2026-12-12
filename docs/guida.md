@@ -108,7 +108,10 @@ che nessuna immagine tenuta usa (quello della release più recente resta sempre)
 tablet, il codice di attivazione della licenza (foglio stampato o pagina della licenza).
 
 1. **Licenza.** *Licenze → Nuova licenza*: numero, nome (per esempio la stanza) e note. La
-   pagina mostra il **QR di attivazione** e *Stampa*.
+   pagina mostra il **QR di attivazione** e *Stampa*. Per più tablet scegli *Quante* (fino a
+   100): Citadel usa i primi numeri liberi da quello indicato e `{n}` nel nome diventa 1, 2,
+   3… ("Aula {n}"); poi *Stampa i loro QR* apre un foglio con sei codici per pagina A4, da
+   ritagliare. *Licenze → Stampa i codici* fa lo stesso con tutti i codici non ancora usati.
 2. **Fastboot.** Tablet spento; tieni **Volume giù + Accensione**, lascia Accensione al logo
    Lenovo e tieni Volume giù finché compare la schermata fastboot. Collega il cavo.
 3. **Controlla** gli archivi senza scrivere nulla (il riquadro nella pagina della licenza ha

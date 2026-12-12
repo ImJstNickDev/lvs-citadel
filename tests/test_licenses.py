@@ -650,3 +650,36 @@ def test_wifi_update_validation():
                 {"mac": "other"}, {"password": "short"}):
         with pytest.raises(C.Invalid):
             C.validate("wifi_update", base | {"ip": "dhcp"} | bad)
+
+
+def test_several_licenses_and_the_qr_sheet(cfg, owner_client):
+    c = owner_client
+    new_license(c, "3")
+    csrf = csrf_of(c.get("/licenses").text)
+    r = c.post("/licenses", data={"csrf": csrf, "number": "2", "label": "Room {n}", "notes": "B wing", "count": "4"})
+    assert r.status_code == 303
+    loc = r.headers["location"]
+    assert "sheet=2-6" in loc                                   # 3 is taken: 2, 4, 5, 6
+    page = c.get(loc).text
+    assert "4 licenses created, 0002 to 0006." in page and "/licenses/sheet?n=2-6" in page
+    conn = db.connect(cfg.db_path)
+    try:
+        rows = conn.execute("SELECT number, label, notes FROM licenses WHERE number != 3 ORDER BY number").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(r) for r in rows] == [(2, "Room 1", "B wing"), (4, "Room 2", "B wing"), (5, "Room 3", "B wing"),
+                                        (6, "Room 4", "B wing")]
+
+    sheet = c.get("/licenses/sheet?n=2-6").text
+    assert sheet.count('class="tile"') == 5 and sheet.count('class="page"') == 1     # 2-6 includes 3
+    assert "Room 4" in sheet and "<svg" in sheet and "A4 pages: 1" in sheet
+    assert c.get("/licenses/sheet?pending=1").text.count('class="tile"') == 5
+    assert "Print codes (5)" in c.get("/licenses").text
+    assert "Activation codes printed" in c.get("/logs").text
+    assert c.get("/licenses/sheet?n=abc,9-x").text.count('class="tile"') == 0
+
+    # checked: count, not enough free numbers
+    for count, err in (("0", "Choose between 1 and 100"), ("101", "Choose between 1 and 100")):
+        assert err in c.post("/licenses", data={"csrf": csrf, "number": "", "label": "", "notes": "", "count": count}).text
+    r = c.post("/licenses", data={"csrf": csrf, "number": "9998", "label": "", "notes": "", "count": "3"})
+    assert r.status_code == 400 and "Not enough free numbers" in r.text

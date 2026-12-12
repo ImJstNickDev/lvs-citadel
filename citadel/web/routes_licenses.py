@@ -53,34 +53,103 @@ async def license_list(request: Request):
 
 def _licenses_page(request: Request, status: int = 200, **ctx):
     c = deps.conn(request)
-    ctx.setdefault("form_values", {"number": licenses.next_number(c) or "", "label": "", "notes": ""})
+    ctx.setdefault("form_values", {"number": licenses.next_number(c) or "", "label": "", "notes": "", "count": "1"})
+    q = request.query_params
+    if q.get("notice") == "license.created_many" and q.get("from", "").isdigit() and q.get("to", "").isdigit():
+        ctx.setdefault("notice", "license.created_many")
+        ctx.setdefault("notice_args", {"n": q.get("n", ""), "first": license_id(int(q["from"])),
+                                       "last": license_id(int(q["to"]))})
+        ctx.setdefault("sheet", q.get("sheet", ""))
     items = _list_rows(request)
     by_license = fleet.tags_by_license(c)
     for i in items:
         i["tags"] = by_license.get(i["row"]["number"], [])
+    pending = c.execute("SELECT COUNT(*) FROM licenses WHERE activation_secret IS NOT NULL AND state = 'active'").fetchone()[0]
     return deps.render(request, "licenses/list.html", status=status, items=items,
-                       max_number=LICENSE_MAX, **ctx)
+                       max_number=LICENSE_MAX, batch_max=BATCH_MAX, pending_codes=pending, **ctx)
+
+
+BATCH_MAX = 100          # licenses created at once
+SHEET_MAX = 200          # QR codes on one printed sheet
 
 
 @router.post("/licenses")
 async def license_create(request: Request):
+    """One license, or several (`count`): the first free numbers from the one given, `{n}` in
+    the name becoming 1, 2, 3…; several open their printable QR sheet."""
     me = deps.user(request)
     data = await deps.form(request)
     c = deps.conn(request)
     label = (data.get("label") or "").strip()
     notes = (data.get("notes") or "").strip()
     raw = (data.get("number") or "").strip()
-    values = {"number": raw, "label": label, "notes": notes}
+    raw_count = (data.get("count") or "1").strip()
+    values = {"number": raw, "label": label, "notes": notes, "count": raw_count}
+    count = int(raw_count) if raw_count.isdigit() else 0
+    if not 1 <= count <= BATCH_MAX:
+        return _licenses_page(request, 400, error="license.count_invalid", form_values=values)
     number = int(raw) if raw.isdigit() else licenses.next_number(c) if not raw else None
     if number is None or not 1 <= number <= LICENSE_MAX:
         return _licenses_page(request, 400, error="license.number_invalid", form_values=values)
-    if len(label) > licenses.LABEL_MAX or len(notes) > licenses.NOTES_MAX:
+    if len(label.replace("{n}", str(count))) > licenses.LABEL_MAX or len(notes) > licenses.NOTES_MAX:
         return _licenses_page(request, 400, error="license.too_long", form_values=values)
-    if licenses.get(c, number):
-        return _licenses_page(request, 400, error="license.number_taken", form_values=values)
-    licenses.create(c, number, label, notes, me["username"])
-    db.audit(c, "license.created", user=me, target=license_id(number), detail=label or None, ip=deps.client_ip(request))
-    return RedirectResponse(f"/licenses/{number}", status_code=303)
+    if count == 1:
+        if licenses.get(c, number):
+            return _licenses_page(request, 400, error="license.number_taken", form_values=values)
+        numbers = [number]
+    else:
+        taken = {r[0] for r in c.execute("SELECT number FROM licenses WHERE number >= ?", (number,))}
+        numbers = [n for n in range(number, LICENSE_MAX + 1) if n not in taken][:count]
+        if len(numbers) < count:
+            return _licenses_page(request, 400, error="license.not_enough_numbers", form_values=values)
+    ip = deps.client_ip(request)
+    c.execute("BEGIN")
+    try:
+        for i, n in enumerate(numbers, 1):
+            name = label.replace("{n}", str(i))
+            licenses.create(c, n, name, notes, me["username"])
+            db.audit(c, "license.created", user=me, target=license_id(n), detail=name or None, ip=ip)
+        c.execute("COMMIT")
+    except BaseException:
+        c.execute("ROLLBACK")
+        raise
+    if count == 1:
+        return RedirectResponse(f"/licenses/{number}", status_code=303)
+    return RedirectResponse(f"/licenses?notice=license.created_many&from={numbers[0]}&to={numbers[-1]}"
+                            f"&n={count}&sheet={numbers[0]}-{numbers[-1]}", status_code=303)
+
+
+def _sheet_numbers(spec: str) -> list[int]:
+    """"3-7,12" → [3, 4, 5, 6, 7, 12] (capped)."""
+    out: list[int] = []
+    for part in spec.split(","):
+        a, _, b = part.strip().partition("-")
+        if not a.isdigit() or (b and not b.isdigit()):
+            continue
+        lo, hi = int(a), int(b or a)
+        out.extend(range(max(lo, 1), min(hi, LICENSE_MAX) + 1))
+        if len(out) >= SHEET_MAX:
+            break
+    return sorted(set(out))[:SHEET_MAX]
+
+
+@router.get("/licenses/sheet")
+async def license_sheet(request: Request, n: str = "", pending: int = 0):
+    """Several activation QR codes on printable pages: the licenses in `n` ("3-7,12"), or with
+    `pending=1` every active license whose code has not been used yet."""
+    me = deps.user(request)
+    c = deps.conn(request)
+    if pending:
+        rows = c.execute("SELECT * FROM licenses WHERE activation_secret IS NOT NULL AND state = 'active' "
+                         "ORDER BY number LIMIT ?", (SHEET_MAX,)).fetchall()
+    else:
+        nums = _sheet_numbers(n)
+        rows = [r for r in (licenses.get(c, x) for x in nums) if r is not None and r["activation_secret"]]
+    cards = [{"lic": r, "id": license_id(r["number"]), "qr": _qr_svg(r, scalable=True),
+              "code": format_secret(r["activation_secret"])} for r in rows]
+    db.audit(c, "license.sheet", user=me, detail=", ".join(x["id"] for x in cards)[:400] or None,
+             ip=deps.client_ip(request))
+    return deps.render(request, "licenses/sheet.html", cards=cards)
 
 
 @router.get("/licenses/{number}/events")

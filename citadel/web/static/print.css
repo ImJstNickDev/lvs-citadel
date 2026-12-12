@@ -18,3 +18,24 @@ ol { text-align: left; margin: 8mm auto 0; max-width: 115mm; padding-left: 1.2re
   .sheet { margin: 0 auto; }
   .noprint { display: none; }
 }
+
+/* Several licenses: six tiles per A4 page (cut along the lines) */
+.multi .sheet-bar { display: flex; justify-content: center; align-items: center; gap: 1rem; margin: 1.2rem auto; color: #333; }
+.multi .sheet-none { text-align: center; color: #444; margin-top: 3rem; }
+.page { background: #fff; width: 210mm; min-height: 297mm; margin: 0 auto 1.5rem; padding: 8mm; box-sizing: border-box;
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); }
+.tile { border: .25mm dashed #bbb; margin: -.125mm; padding: 6mm 7mm; text-align: center; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; break-inside: avoid; }
+.tile header { align-self: stretch; font-size: .62rem; }
+.tile h2 { margin: 3mm 0 .5mm; font-size: 1.25rem; }
+.tile .label { margin: 0; font-size: .85rem; color: #444; min-height: 1.1em; }
+.tile .qr { margin: 3mm auto 2mm; }
+.tile .qr svg { width: 42mm; height: 42mm; }
+.tile .code { font-size: .72rem; margin: 0; }
+.tile .hint { font-size: .62rem; color: #555; margin: 2mm 0 0; max-width: 70mm; line-height: 1.35; }
+@media print {
+  @page { size: A4; margin: 0; }
+  .multi .sheet-bar, .multi .sheet-none { display: none; }
+  .page { margin: 0; height: 297mm; min-height: 0; overflow: hidden; break-after: page; }
+  .page:last-child { break-after: auto; }
+}
