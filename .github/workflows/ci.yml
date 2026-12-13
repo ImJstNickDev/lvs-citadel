@@ -12,6 +12,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -19,7 +20,8 @@ jobs:
           python-version: "3.13"
       - run: sudo apt-get install -y --no-install-recommends e2fsprogs
       - run: pip install -e '.[test]'
-      - run: pytest -q
+      # a test stuck for 2 minutes prints every thread's stack (once a run hung for 6 hours)
+      - run: pytest -q -o faulthandler_timeout=120
 
   e2e:
     name: browser (${{ matrix.browser }})
